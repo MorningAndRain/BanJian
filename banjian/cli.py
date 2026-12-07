@@ -1,0 +1,120 @@
+# -*- coding: utf-8 -*-
+"""``bj`` 命令行入口。"""
+
+import argparse
+import json
+import sys
+from collections import Counter
+
+from . import eprj, netlist
+
+EXIT_OK = 0
+EXIT_PROBLEM = 1
+EXIT_USAGE = 2
+
+USAGE = """bj - 板鉴 · 参考板设计契约检查
+
+  bj netlist <工程目录> [--json]     打印 PCB 网表（PAD_NET 视图）
+  bj doctor  <工程目录>              体检：文档、记录分布、悬空网络
+"""
+
+
+def _open(args):
+    try:
+        return eprj.Project.open(args.project)
+    except eprj.SourceError as exc:
+        sys.stderr.write("打开工程失败：%s\n" % exc)
+        raise SystemExit(EXIT_USAGE)
+
+
+def cmd_netlist(args):
+    project = _open(args)
+    if not project.pcbs:
+        sys.stderr.write("工程里没有 .epcb2 文件\n")
+        return EXIT_USAGE
+    boards = netlist.project_netlist(project)
+    if args.json:
+        payload = [board.as_dict() for board in boards]
+        sys.stdout.write(json.dumps(payload, ensure_ascii=False, indent=1) + "\n")
+        return EXIT_OK
+    for board in boards:
+        print("== %s ==" % board.pcb)
+        for name in board.nodes:
+            pads = board.nodes[name]
+            print("   %-14s %s" % (name, "  ".join(pad.key for pad in pads)))
+        print("   ---- %d 网络 / %d 焊盘" % (len(board.nodes), len(board.pads)))
+    return EXIT_OK
+
+
+def cmd_doctor(args):
+    project = _open(args)
+    print("工程   : %s" % project.root)
+    print("索引   : %s" % (project.index_path or "（缺失）"))
+    print("板子   : %d  图页: %d" % (len(project.pcbs), len(project.sheets)))
+    problems = 0
+    for name, path in project.pcbs:
+        problems += _doctor_pcb(project, name, path)
+    return EXIT_PROBLEM if problems else EXIT_OK
+
+
+def _doctor_pcb(project, name, path):
+    records = eprj.read_source(path)
+    documents = eprj.iter_documents(records)
+    document = netlist.pcb_document(records)
+    if document is None:
+        print("\n[%s] 没有 PCB 主文档" % name)
+        return 1
+
+    histogram = Counter(record.type for record in document.records)
+    live = eprj.live_records(document.records)
+    declared = set()
+    for record in live:
+        if record.type != "NET":
+            continue
+        parsed = netlist.keyed_id(record.id)
+        if parsed and parsed[0] == "NET" and len(parsed) > 1:
+            declared.add(parsed[1])
+
+    board = netlist.pcb_netlist(path, name, project.root)
+    dangling = Counter(pad.net for pad in board.pads if pad.net and pad.net not in declared)
+    floating = sum(1 for pad in board.pads if not pad.net)
+
+    print("\n[%s] %s" % (name, path))
+    print("   文档   : %s" % ", ".join(d.doc_type or "?" for d in documents))
+    print("   记录   : %d 条（有效 %d）" % (len(document.records), len(live)))
+    print("   类型   : %s" % ", ".join("%s×%d" % (t, c) for t, c in histogram.most_common(8)))
+    print("   位号   : %d  焊盘: %d  网络: %d" % (
+        len(netlist.designators(live)), len(board.pads), len(board.nodes)))
+    print("   悬空脚 : %d（无网络归属）" % floating)
+    if dangling:
+        print("   未声明 : %s" % ", ".join(sorted(dangling)))
+        return len(dangling)
+    return 0
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(prog="bj", add_help=True)
+    parser.add_argument("--version", action="version", version="bj 0.1.0")
+    sub = parser.add_subparsers(dest="command")
+
+    p_netlist = sub.add_parser("netlist", help="打印 PCB 网表")
+    p_netlist.add_argument("project")
+    p_netlist.add_argument("--json", action="store_true")
+    p_netlist.set_defaults(func=cmd_netlist)
+
+    p_doctor = sub.add_parser("doctor", help="工程体检")
+    p_doctor.add_argument("project")
+    p_doctor.set_defaults(func=cmd_doctor)
+    return parser
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv:
+        sys.stdout.write(USAGE)
+        return EXIT_USAGE
+    args = build_parser().parse_args(argv)
+    if not getattr(args, "func", None):
+        sys.stdout.write(USAGE)
+        return EXIT_USAGE
+    return args.func(args)
