@@ -22,6 +22,23 @@ jobs:
       - name: 单元测试
         run: python -m unittest discover -s tests
 
+  compat:
+    name: 兼容性 ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.8", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: 单元测试
+        run: python -m unittest discover -s tests
+      - name: 一条命令跑完三个案例
+        run: python bj.py demo
+
   sarif:
     name: 告警上传
     runs-on: ubuntu-latest
