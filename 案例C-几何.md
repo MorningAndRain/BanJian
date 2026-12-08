@@ -65,6 +65,24 @@ ERROR GEO002 差分对 USB 的两条线差 320 mil（参考板差 120 mil，容�
 
 参考板零误报；改版板把两处注入都报在具体铜箔记录的行号上。
 
+## 看图
+
+`bj render` 把两块板画进一张 SVG：走线与焊盘按网络着色（地网统一灰）、违规网络
+（`GEO001` 的 `USB_DP`、`GEO002` 的 `USB_DP`/`USB_DN`）用红色加粗重描一遍，
+顶部一条结论，底部是配色图例。参考板在上、改版板在下，一眼能看出改版板那条 U 形绕线。
+
+![案例 C：参考板与改版板的铜箔对照](案例C-几何.svg)
+
+```bash
+python bj.py render tests/fixtures/case_c/reference tests/fixtures/case_c/revb \
+       --contract tests/fixtures/case_c/contract.json \
+       -o 案例C-几何.svg \
+       --verdict "官方 validate / lint / netcheck / drc 全绿 · 板鉴 2 条违规"
+```
+
+图由标准库拼字符串生成，不引第三方渲染器：SVG 是纯文本，可以进 git、能在 GitHub
+页面上直接显示，改版后 `git diff` 也能看出哪几段铜箔动了。
+
 ## 两条规则
 
 | 规则 | 查什么 | 判定方式 |
@@ -108,7 +126,9 @@ node <easyeda-eprj3-skill>/build.js --dir <out> \
      --design tests/fixtures/case_c/design-revb.json --force    # 渲染成 .eprj3
 python bj.py check tests/fixtures/case_c/revb \
                     --contract tests/fixtures/case_c/contract.json
-python -m unittest tests.test_geometry_rules -v
+python bj.py render tests/fixtures/case_c/reference tests/fixtures/case_c/revb \
+                    --contract tests/fixtures/case_c/contract.json -o 案例C-几何.svg
+python -m unittest tests.test_geometry_rules tests.test_render -v
 ```
 
 ## 局限（写清楚，不藏着）
@@ -117,4 +137,5 @@ python -m unittest tests.test_geometry_rules -v
 - 差分对靠**网名约定**（`USB_DP` / `USB_DN`）。网名起得随意就抽不出对子，需要手写契约。
 - 容差是契约里的常量（0.9 / 50mil），不是从一批参考板里学出来的统计分布。
 - 不判参考平面、层叠、阻抗——这些要读 `LAYER` / `RULE` 记录，属于后面里程碑的事。
+- 图只画板框、焊盘、走线、过孔四样；丝印、铜皮、内层、阻焊都不画。
 - 只报告偏差，不改板：怎么绕回来是工程师的决定。

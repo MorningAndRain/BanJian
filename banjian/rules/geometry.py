@@ -12,7 +12,8 @@ RULE_TITLES = {
 }
 
 
-def _finding(rule, message, file=None, line=None, subject=None, expected=None, actual=None):
+def _finding(rule, message, file=None, line=None, subject=None, expected=None,
+             actual=None, nets=None):
     return {
         "rule": rule,
         "title": RULE_TITLES[rule],
@@ -23,6 +24,7 @@ def _finding(rule, message, file=None, line=None, subject=None, expected=None, a
         "subject": subject,
         "expected": expected,
         "actual": actual,
+        "nets": list(nets or ()),
     }
 
 
@@ -56,7 +58,7 @@ def check(contract, netlist, catalog=None, geometry=None):
             "%s 的线宽从参考板的 %.0f mil 塌到 %.0f mil，低于 %.0f%% 容差" % (
                 net, limit, now, ratio * 100),
             file=file, line=line, subject=net,
-            expected="%.0f mil" % limit, actual="%.0f mil" % now))
+            expected="%.0f mil" % limit, actual="%.0f mil" % now, nets=(net,)))
 
     tolerance = tolerances.get("skew", 50.0)
     for base in sorted(spec.get("pairs") or {}):
@@ -84,6 +86,6 @@ def check(contract, netlist, catalog=None, geometry=None):
                 base, now_skew, ref_skew, tolerance),
             file=file, line=line, subject=base,
             expected="±%.0f mil" % (ref_skew + tolerance),
-            actual="%.0f mil" % now_skew))
+            actual="%.0f mil" % now_skew, nets=(positive, negative)))
 
     return findings

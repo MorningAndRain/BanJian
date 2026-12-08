@@ -6,7 +6,7 @@ import json
 import sys
 from collections import Counter
 
-from . import __version__, contract, eprj, geometry, netlist, rules
+from . import __version__, contract, eprj, geometry, netlist, render, rules
 
 EXIT_OK = 0
 EXIT_PROBLEM = 1
@@ -19,13 +19,19 @@ USAGE = """bj - 板鉴 · 参考板设计契约检查
   bj check   <工程目录> --contract 契约.json [--catalog 器件.json] [--json]
                                     按契约检查改版板
   bj netlist <工程目录> [--json]     打印 PCB 网表（PAD_NET 视图）
+  bj render  <参考板工程> [<改版板工程>] -o 图.svg [--contract 契约.json]
+                                     [--verdict 文案]   出板级对照图
   bj doctor  <工程目录>              体检：文档、记录分布、悬空网络
 """
 
 
 def _open(args):
+    return _open_project(args.project)
+
+
+def _open_project(path):
     try:
-        return eprj.Project.open(args.project)
+        return eprj.Project.open(path)
     except eprj.SourceError as exc:
         sys.stderr.write("打开工程失败：%s\n" % exc)
         raise SystemExit(EXIT_USAGE)
@@ -141,6 +147,46 @@ def cmd_check(args):
     return EXIT_OK
 
 
+def cmd_render(args):
+    if len(args.projects) > 2:
+        sys.stderr.write("最多给两个工程：参考板在前，改版板在后\n")
+        return EXIT_USAGE
+    data = None
+    if args.contract:
+        try:
+            data = contract.load(args.contract)
+        except (OSError, ValueError) as exc:
+            sys.stderr.write("读取契约失败：%s\n" % exc)
+            return EXIT_USAGE
+    catalog = _load_catalog(args.catalog)
+
+    panels, results = [], []
+    for index, path in enumerate(args.projects):
+        project = _open_project(path)
+        if not project.pcbs:
+            sys.stderr.write("%s 里没有 .epcb2 文件\n" % path)
+            return EXIT_USAGE
+        boards = netlist.project_netlist(project)
+        last = index == len(args.projects) - 1
+        if last and args.title:
+            title = args.title
+        elif len(args.projects) == 2:
+            title = "改版板" if last else "参考板"
+        else:
+            title = project.pcbs[0][0]
+        findings = []
+        if last and data:
+            copper = geometry.read_copper(project.pcbs[0][1], project.root)
+            findings = rules.run(data, boards[0], catalog, geometry=copper.stats())
+        panels.append(render.load_panel(project.pcbs[0][1], project.root, title))
+        results.append(findings)
+
+    target = render.write_svg(panels, results, args.out, verdict=args.verdict)
+    print("已写入 %s（%d 块板 / %d 条违规）" % (
+        target, len(panels), sum(len(item) for item in results)))
+    return EXIT_OK
+
+
 def _load_catalog(path):
     if not path:
         return {}
@@ -174,6 +220,15 @@ def build_parser():
     p_netlist.add_argument("project")
     p_netlist.add_argument("--json", action="store_true")
     p_netlist.set_defaults(func=cmd_netlist)
+
+    p_render = sub.add_parser("render", help="把板子画成 SVG 对照图")
+    p_render.add_argument("projects", nargs="+")
+    p_render.add_argument("--contract")
+    p_render.add_argument("--catalog")
+    p_render.add_argument("-o", "--out", required=True)
+    p_render.add_argument("--verdict")
+    p_render.add_argument("--title")
+    p_render.set_defaults(func=cmd_render)
 
     p_doctor = sub.add_parser("doctor", help="工程体检")
     p_doctor.add_argument("project")
