@@ -4,10 +4,14 @@
 import json
 import re
 
+from . import geometry as geometry_mod
 from . import netlist as netlist_mod
 from . import sch
 
-VERSION = 2
+VERSION = 3
+
+# 几何容差：线宽不低于参考板的 90%；差分对长度差最多比参考板多 50 mil
+GEOMETRY_TOLERANCES = {"width_ratio": 0.9, "skew": 50.0}
 
 # 引脚名里算「电源脚」的那些：决定哪些网络是电源轨
 POWER_PINS = re.compile(r"^(V?DD|V?CC|VIN|VOUT|VBAT|VBUS|V\d+V\d*|VDDA|AVDD|DVDD|VEE|VSS)$")
@@ -23,6 +27,10 @@ BUS_ROLES = (
 _LINE = re.compile(r"^(?P<bus>[A-Za-z][A-Za-z0-9]*)_(?P<role>SCL|SDA|SCK|MISO|MOSI|CS|TX|RX)$")
 
 _RAIL_VOLTAGE = re.compile(r"^(\d+)V(\d*)$")
+
+# 差分对：``USB_DP`` / ``USB_DN``，也认 ``TX_P`` / ``TX_N``
+_PAIR = re.compile(r"^(?P<base>[A-Za-z][A-Za-z0-9]*?)_(?P<role>DP|DN|[PN])$")
+_PAIR_ROLE = {"DP": "P", "DN": "N", "P": "P", "N": "N"}
 
 
 class ContractError(ValueError):
@@ -106,12 +114,34 @@ def extract_interfaces(pads, rails):
     return interfaces
 
 
+def extract_geometry(copper):
+    """参考板的铜箔实测：每个网的线宽下限与总长、差分对归属。
+
+    存的是「参考板长什么样」，不是绝对下限——改版板跟它比，容差写在同一段里。
+    """
+    stats = copper.stats()
+    nets = {}
+    for net in sorted(stats):
+        nets[net] = {"width": stats[net]["width"], "length": stats[net]["length"]}
+    pairs = {}
+    for net in nets:
+        match = _PAIR.match(net)
+        if not match:
+            continue
+        pairs.setdefault(match.group("base"), {})[_PAIR_ROLE[match.group("role")]] = net
+    pairs = dict((base, pair) for base, pair in pairs.items() if "P" in pair and "N" in pair)
+    return {"tolerances": dict(GEOMETRY_TOLERANCES),
+            "nets": nets,
+            "pairs": dict(sorted(pairs.items()))}
+
+
 def extract(project, catalog=None, pcb_index=0):
     """抽契约：网表给「谁接在哪个网」，原理图给「这个脚叫什么」。"""
     boards = netlist_mod.project_netlist(project)
     if not boards:
         raise ContractError("工程里没有 PCB")
     board = boards[pcb_index]
+    copper = geometry_mod.read_copper(project.pcbs[pcb_index][1], project.root)
     pin_names = {}
     if project.sheets:
         pin_names = sch.sheet_pins(project.sheets[0][2])
@@ -148,6 +178,7 @@ def extract(project, catalog=None, pcb_index=0):
         "rails": rails,
         "components": {ref: components[ref] for ref in sorted(components)},
         "interfaces": extract_interfaces(board.pads, rails),
+        "geometry": extract_geometry(copper),
     }
 
 
@@ -158,6 +189,8 @@ def load(path):
         raise ContractError("契约版本不支持：%r（本工具只认 %d）" % (data.get("version"), VERSION))
     if not isinstance(data.get("components"), dict) or not isinstance(data.get("rails"), dict):
         raise ContractError("契约缺少 components / rails 段")
+    if not isinstance(data.get("geometry"), dict):
+        raise ContractError("契约缺少 geometry 段")
     return data
 
 

@@ -6,7 +6,7 @@ import json
 import sys
 from collections import Counter
 
-from . import __version__, contract, eprj, netlist, rules
+from . import __version__, contract, eprj, geometry, netlist, rules
 
 EXIT_OK = 0
 EXIT_PROBLEM = 1
@@ -121,7 +121,8 @@ def cmd_check(args):
     if not boards:
         sys.stderr.write("工程里没有 .epcb2 文件\n")
         return EXIT_USAGE
-    findings = rules.run(data, boards[0], catalog)
+    copper = geometry.read_copper(project.pcbs[0][1], project.root)
+    findings = rules.run(data, boards[0], catalog, geometry=copper.stats())
     if args.json:
         sys.stdout.write(json.dumps(findings, ensure_ascii=False, indent=1) + "\n")
         return EXIT_PROBLEM if findings else EXIT_OK

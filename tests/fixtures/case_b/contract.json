@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "board": "PCB1",
   "rails": {
     "GND": {
@@ -215,5 +215,34 @@
         ]
       }
     }
+  },
+  "geometry": {
+    "tolerances": {
+      "width_ratio": 0.9,
+      "skew": 50.0
+    },
+    "nets": {
+      "3V3": {
+        "width": 10,
+        "length": 3710.0
+      },
+      "GND": {
+        "width": 10,
+        "length": 4750.0
+      },
+      "I2C_SCL": {
+        "width": 10,
+        "length": 1850.0
+      },
+      "I2C_SDA": {
+        "width": 10,
+        "length": 1830.0
+      },
+      "IRQ": {
+        "width": 10,
+        "length": 2880.0
+      }
+    },
+    "pairs": {}
   }
 }

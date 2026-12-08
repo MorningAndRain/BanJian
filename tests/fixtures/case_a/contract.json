@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "board": "PCB1",
   "rails": {
     "VIN": {
@@ -150,5 +150,38 @@
       }
     }
   },
-  "interfaces": {}
+  "interfaces": {},
+  "geometry": {
+    "tolerances": {
+      "width_ratio": 0.9,
+      "skew": 50.0
+    },
+    "nets": {
+      "3V3": {
+        "width": 10,
+        "length": 1328.0
+      },
+      "BYP": {
+        "width": 10,
+        "length": 424.6
+      },
+      "GND": {
+        "width": 10,
+        "length": 2122.6
+      },
+      "LED_A": {
+        "width": 10,
+        "length": 490.0
+      },
+      "MCU_EN": {
+        "width": 10,
+        "length": 500.0
+      },
+      "VIN": {
+        "width": 10,
+        "length": 577.2
+      }
+    },
+    "pairs": {}
+  }
 }
