@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """``bj`` 命令行入口。"""
 
 import argparse
@@ -6,7 +6,7 @@ import json
 import sys
 from collections import Counter
 
-from . import eprj, netlist
+from . import __version__, contract, eprj, netlist, rules
 
 EXIT_OK = 0
 EXIT_PROBLEM = 1
@@ -14,6 +14,10 @@ EXIT_USAGE = 2
 
 USAGE = """bj - 板鉴 · 参考板设计契约检查
 
+  bj extract <工程目录> [-o 契约.json] [--catalog 器件.json]
+                                    从参考板抽设计契约
+  bj check   <工程目录> --contract 契约.json [--catalog 器件.json] [--json]
+                                    按契约检查改版板
   bj netlist <工程目录> [--json]     打印 PCB 网表（PAD_NET 视图）
   bj doctor  <工程目录>              体检：文档、记录分布、悬空网络
 """
@@ -92,10 +96,78 @@ def _doctor_pcb(project, name, path):
     return 0
 
 
+def cmd_extract(args):
+    project = _open(args)
+    catalog = _load_catalog(args.catalog)
+    data = contract.extract(project, catalog)
+    if args.out:
+        contract.dump(data, args.out)
+        print("契约已写入 %s（%d 个元件 / %d 条电源轨）" % (
+            args.out, len(data["components"]), len(data["rails"])))
+    else:
+        sys.stdout.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    return EXIT_OK
+
+
+def cmd_check(args):
+    project = _open(args)
+    catalog = _load_catalog(args.catalog)
+    try:
+        data = contract.load(args.contract)
+    except (OSError, ValueError) as exc:
+        sys.stderr.write("读取契约失败：%s\n" % exc)
+        return EXIT_USAGE
+    boards = netlist.project_netlist(project)
+    if not boards:
+        sys.stderr.write("工程里没有 .epcb2 文件\n")
+        return EXIT_USAGE
+    findings = rules.run(data, boards[0], catalog)
+    if args.json:
+        sys.stdout.write(json.dumps(findings, ensure_ascii=False, indent=1) + "\n")
+        return EXIT_PROBLEM if findings else EXIT_OK
+    for item in findings:
+        where = ""
+        if item.get("file"):
+            where = "  [%s:%d]" % (item["file"], item["line"])
+        print("%s %-6s %s%s" % (item["severity"].upper(), item["rule"], item["message"], where))
+    if findings:
+        counter = Counter(item["rule"] for item in findings)
+        print("---- %d 处违规：%s" % (len(findings),
+                                     "  ".join("%s×%d" % (r, counter[r]) for r in sorted(counter))))
+        return EXIT_PROBLEM
+    print("---- 契约检查通过（%d 个元件 / %d 条电源轨）" % (
+        len(data["components"]), len(data["rails"])))
+    return EXIT_OK
+
+
+def _load_catalog(path):
+    if not path:
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8-sig") as handle:
+            return json.load(handle)
+    except (OSError, ValueError) as exc:
+        sys.stderr.write("读取器件表失败：%s\n" % exc)
+        raise SystemExit(EXIT_USAGE)
+
+
 def build_parser():
     parser = argparse.ArgumentParser(prog="bj", add_help=True)
-    parser.add_argument("--version", action="version", version="bj 0.1.0")
+    parser.add_argument("--version", action="version", version="bj %s" % __version__)
     sub = parser.add_subparsers(dest="command")
+
+    p_extract = sub.add_parser("extract", help="从参考板抽设计契约")
+    p_extract.add_argument("project")
+    p_extract.add_argument("-o", "--out")
+    p_extract.add_argument("--catalog")
+    p_extract.set_defaults(func=cmd_extract)
+
+    p_check = sub.add_parser("check", help="按契约检查改版板")
+    p_check.add_argument("project")
+    p_check.add_argument("--contract", required=True)
+    p_check.add_argument("--catalog")
+    p_check.add_argument("--json", action="store_true")
+    p_check.set_defaults(func=cmd_check)
 
     p_netlist = sub.add_parser("netlist", help="打印 PCB 网表")
     p_netlist.add_argument("project")

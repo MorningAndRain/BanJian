@@ -1,0 +1,7 @@
+{
+  "rails": { "VIN": 5.0 },
+  "parts": {
+    "U1": { "maxV": 6.0, "kind": "ldo" },
+    "U2": { "maxV": 3.6, "kind": "ic" }
+  }
+}
