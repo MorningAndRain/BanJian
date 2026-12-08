@@ -30,7 +30,7 @@ jobs:
           catalog: hardware/parts.json        # 可选，器件耐压表
           sarif: bj.sarif
 
-      - uses: github/codeql-action/upload-sarif@v3
+      - uses: github/codeql-action/upload-sarif@v4
         if: always()                          # 有违规也要上传
         with:
           sarif_file: bj.sarif
@@ -39,6 +39,16 @@ jobs:
 `MorningAndRain/BanJian@main` 是仓库根的 composite action，它只是把
 `python bj.py check <project> --contract <contract> --sarif <sarif>` 包了一层，
 额外参数用 `args:` 传（例如 `args: --only power`）。
+
+**一次上传只能一个 category**：CodeQL Action 不接受「同一个 category 里出现多个 run」，
+所以多个板子/多个案例要分成多次 `upload-sarif`，各自给 `category`：
+
+```yaml
+      - uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: bj-sarif/case-a.sarif
+          category: banjian-case-a
+```
 
 ## 二、不想让 CI 红着：只要告警
 
@@ -100,7 +110,7 @@ python bj.py diff   contract-base.json contract.json
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 有两个 job：
 
 - `demo`：`python bj.py demo` + `python -m unittest discover -s tests`；
-- `sarif`：三个案例各出一份 SARIF，合并上传到代码扫描。
+- `sarif`：三个案例各出一份 SARIF，分三次上传，`category` 分别是 `banjian-case-a/b/c`。
 
 案例本来就是「有违规」的样本，所以那三步带 `continue-on-error: true`，看的是上传结果而不是退出码。
 
