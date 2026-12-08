@@ -3,10 +3,12 @@
 
 import argparse
 import json
+import os
 import sys
+import time
 from collections import Counter
 
-from . import __version__, contract, eprj, geometry, netlist, render, rules
+from . import __version__, contract, diff, eprj, geometry, netlist, render, rules, sarif
 
 EXIT_OK = 0
 EXIT_PROBLEM = 1
@@ -17,12 +19,17 @@ USAGE = """bj - 板鉴 · 参考板设计契约检查
   bj extract <工程目录> [-o 契约.json] [--catalog 器件.json]
                                     从参考板抽设计契约
   bj check   <工程目录> --contract 契约.json [--catalog 器件.json] [--json]
-                                    按契约检查改版板
+                                     [--sarif 结果.sarif]   按契约检查改版板
+  bj diff    <旧契约.json> <新契约.json> [--json]
+                                    比两份契约，约束被改松了才报错
+  bj demo                            一条命令跑完三个案例
   bj netlist <工程目录> [--json]     打印 PCB 网表（PAD_NET 视图）
   bj render  <参考板工程> [<改版板工程>] -o 图.svg [--contract 契约.json]
                                      [--verdict 文案]   出板级对照图
   bj doctor  <工程目录>              体检：文档、记录分布、悬空网络
 """
+
+CASES = (("case_a", "案例 A 电源域"), ("case_b", "案例 B 接口"), ("case_c", "案例 C 几何"))
 
 
 def _open(args):
@@ -129,6 +136,14 @@ def cmd_check(args):
         return EXIT_USAGE
     copper = geometry.read_copper(project.pcbs[0][1], project.root)
     findings = rules.run(data, boards[0], catalog, geometry=copper.stats())
+    if args.sarif:
+        try:
+            sarif.write(findings, args.sarif, __version__, _sarif_base(project.root))
+        except OSError as exc:
+            sys.stderr.write("写 SARIF 失败：%s\n" % exc)
+            return EXIT_USAGE
+        print("---- SARIF 已写入 %s（%d 条结果）" % (args.sarif, len(findings)),
+              file=sys.stderr if args.json else sys.stdout)
     if args.json:
         sys.stdout.write(json.dumps(findings, ensure_ascii=False, indent=1) + "\n")
         return EXIT_PROBLEM if findings else EXIT_OK
@@ -187,6 +202,84 @@ def cmd_render(args):
     return EXIT_OK
 
 
+def cmd_diff(args):
+    try:
+        before = contract.load(args.old)
+        after = contract.load(args.new)
+    except (OSError, ValueError) as exc:
+        sys.stderr.write("读取契约失败：%s\n" % exc)
+        return EXIT_USAGE
+    changes = diff.compare(before, after)
+    loosened = [item for item in changes if item["looser"]]
+    if args.json:
+        sys.stdout.write(json.dumps(changes, ensure_ascii=False, indent=1) + "\n")
+        return EXIT_PROBLEM if loosened else EXIT_OK
+    for item in changes:
+        print("%s %s" % ("变松" if item["looser"] else "    ", diff.describe(item)))
+    if not changes:
+        print("---- 两份契约一致")
+    elif loosened:
+        print("---- %d 处差异，其中 %d 处把约束改松了（确认是否故意）"
+              % (len(changes), len(loosened)))
+        return EXIT_PROBLEM
+    else:
+        print("---- %d 处差异，没有放松约束" % len(changes))
+    return EXIT_OK
+
+
+def cmd_demo(args):
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    fixtures = os.path.join(root, "tests", "fixtures")
+    if not os.path.isdir(fixtures):
+        sys.stderr.write("找不到案例目录 %s（demo 需要在仓库里运行）\n" % fixtures)
+        return EXIT_USAGE
+    started = time.time()
+    problems = 0
+    for name, title in CASES:
+        base = os.path.join(fixtures, name)
+        catalog_path = os.path.join(base, "parts.json")
+        catalog = _load_catalog(catalog_path if os.path.exists(catalog_path) else None)
+        try:
+            data = contract.load(os.path.join(base, "contract.json"))
+        except (OSError, ValueError) as exc:
+            sys.stderr.write("读取 %s 契约失败：%s\n" % (name, exc))
+            return EXIT_USAGE
+        found = []
+        for side in ("reference", "revb"):
+            try:
+                project = _open_project(os.path.join(base, side))
+                board = netlist.project_netlist(project)[0]
+            except IndexError:
+                sys.stderr.write("%s/%s 里没有 PCB\n" % (name, side))
+                return EXIT_USAGE
+            copper = geometry.read_copper(project.pcbs[0][1], project.root)
+            found.append(rules.run(data, board, catalog, geometry=copper.stats()))
+        reference, revision = found
+        if reference or not revision:
+            problems += 1
+        counter = Counter(item["rule"] for item in revision)
+        detail = "  ".join("%s×%d" % (rule, counter[rule]) for rule in sorted(counter))
+        print("%-14s 参考板 %d 条   改版板 %d 条（%s）" % (
+            title, len(reference), len(revision), detail or "无"))
+    elapsed = time.time() - started
+    if problems:
+        print("---- %d 个案例不符合预期（参考板应 0 条、改版板至少 1 条）" % problems)
+        return EXIT_PROBLEM
+    print("---- 三个案例全部符合预期，用时 %.1f 秒" % elapsed)
+    return EXIT_OK
+
+
+def _sarif_base(root):
+    """工程目录相对当前目录的前缀，让 SARIF 里的路径对得上仓库文件。"""
+    try:
+        relative = os.path.relpath(root, os.getcwd())
+    except ValueError:
+        return ""
+    if relative == "." or relative.startswith(".."):
+        return ""
+    return relative.replace("\\", "/") + "/"
+
+
 def _load_catalog(path):
     if not path:
         return {}
@@ -214,7 +307,17 @@ def build_parser():
     p_check.add_argument("--contract", required=True)
     p_check.add_argument("--catalog")
     p_check.add_argument("--json", action="store_true")
+    p_check.add_argument("--sarif")
     p_check.set_defaults(func=cmd_check)
+
+    p_diff = sub.add_parser("diff", help="比两份契约，看约束有没有被改松")
+    p_diff.add_argument("old")
+    p_diff.add_argument("new")
+    p_diff.add_argument("--json", action="store_true")
+    p_diff.set_defaults(func=cmd_diff)
+
+    p_demo = sub.add_parser("demo", help="一条命令跑完三个案例")
+    p_demo.set_defaults(func=cmd_demo)
 
     p_netlist = sub.add_parser("netlist", help="打印 PCB 网表")
     p_netlist.add_argument("project")

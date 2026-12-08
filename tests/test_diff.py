@@ -1,0 +1,117 @@
+# -*- coding: utf-8 -*-
+"""`bj diff` 的回归测试：只有「把约束改松」才该报错。"""
+
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from banjian import cli, diff  # noqa: E402
+
+CONTRACT = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "fixtures", "case_c", "contract.json")
+
+
+def _load():
+    with io.open(CONTRACT, encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+class CompareTest(unittest.TestCase):
+    def test_same_contract_is_quiet(self):
+        self.assertEqual(diff.compare(_load(), _load()), [])
+
+    def test_missing_rail_is_looser(self):
+        data = _load()
+        del data["rails"]["GND"]
+        changes = diff.compare(_load(), data)
+        self.assertEqual([item["path"] for item in changes], ["rails.GND"])
+        self.assertTrue(changes[0]["looser"])
+        self.assertIn("整条电源轨", diff.describe(changes[0]))
+
+    def test_member_removed_is_looser(self):
+        data = _load()
+        del data["interfaces"]["I2C"]["members"]["U3"]["3"]
+        changes = diff.compare(_load(), data)
+        self.assertEqual(len(changes), 1)
+        self.assertEqual(changes[0]["path"], "interfaces.I2C.members.U3.3")
+        self.assertTrue(changes[0]["looser"])
+
+    def test_pullup_removed_is_looser(self):
+        data = _load()
+        data["interfaces"]["I2C"]["pullups"]["SDA"] = []
+        changes = diff.compare(_load(), data)
+        self.assertEqual([(item["path"], item["looser"]) for item in changes],
+                         [("interfaces.I2C.pullups.SDA", True)])
+
+    def test_tolerance_loosened(self):
+        data = _load()
+        data["geometry"]["tolerances"]["width_ratio"] = 0.7
+        data["geometry"]["tolerances"]["skew"] = 100
+        changes = diff.compare(_load(), data)
+        self.assertEqual(sorted(item["path"] for item in changes),
+                         ["geometry.tolerances.skew", "geometry.tolerances.width_ratio"])
+        self.assertTrue(all(item["looser"] for item in changes))
+
+    def test_tolerance_tightened_is_not_looser(self):
+        data = _load()
+        data["geometry"]["tolerances"]["width_ratio"] = 0.95
+        changes = diff.compare(_load(), data)
+        self.assertEqual(len(changes), 1)
+        self.assertFalse(changes[0]["looser"])
+
+    def test_geometry_entry_removed_is_looser(self):
+        data = _load()
+        del data["geometry"]["nets"]["USB_DP"]
+        changes = diff.compare(_load(), data)
+        self.assertTrue(changes)
+        self.assertTrue(all(item["looser"] for item in changes))
+
+    def test_pin_change_reported_but_not_looser(self):
+        data = _load()
+        data["components"]["U3"]["pins"]["3"]["net"] = "GND"
+        changes = diff.compare(_load(), data)
+        self.assertEqual(len(changes), 1)
+        self.assertEqual(changes[0]["path"], "components.U3.pins.3.net")
+        self.assertFalse(changes[0]["looser"])
+
+    def test_added_rail_is_not_looser(self):
+        data = _load()
+        data["rails"]["VBUS"] = {"voltage": 5.0, "ground": False}
+        changes = diff.compare(_load(), data)
+        self.assertEqual(len(changes), 2)
+        self.assertFalse(any(item["looser"] for item in changes))
+
+
+class CliTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="bj-diff-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def _write(self, name, data):
+        path = os.path.join(self.tmp, name)
+        with io.open(path, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, ensure_ascii=False)
+        return path
+
+    def test_exit_zero_when_nothing_loosened(self):
+        data = _load()
+        data["geometry"]["tolerances"]["width_ratio"] = 0.95
+        self.assertEqual(cli.main(["diff", CONTRACT, self._write("new.json", data)]), 0)
+
+    def test_exit_one_when_loosened(self):
+        data = _load()
+        del data["rails"]["GND"]
+        self.assertEqual(cli.main(["diff", CONTRACT, self._write("new.json", data)]), 1)
+
+    def test_exit_two_on_broken_contract(self):
+        self.assertEqual(cli.main(["diff", CONTRACT, self._write("bad.json", {"version": 99})]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
