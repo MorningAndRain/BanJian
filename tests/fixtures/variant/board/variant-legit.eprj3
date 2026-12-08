@@ -1,0 +1,72 @@
+{
+  "name": "variant-legit",
+  "owner_uuid": "0f19f10d5b0999173b50c3fad7d50514",
+  "creator_uuid": "0f19f10d5b0999173b50c3fad7d50514",
+  "created_at": "2026-12-08 14:52:23",
+  "updated_at": "2026-12-08 14:52:23",
+  "modifier_uuid": "0f19f10d5b0999173b50c3fad7d50514",
+  "content": "",
+  "archive": false,
+  "cbb_project": 0,
+  "thumb": "",
+  "ticket": 1,
+  "g_ticket": 1,
+  "boards": [],
+  "block_symbol_attrs_groups": {},
+  "default_sheet": "",
+  "branch_uuid": "",
+  "pcb_count": 1,
+  "format": "folder",
+  "profile": {
+    "boards": {
+      "b4422613a84b0a39": {
+        "uuid": "b4422613a84b0a39",
+        "title": "Board1",
+        "zIndex": 1
+      }
+    },
+    "schematics": {
+      "e92c554c29e8a970": {
+        "uuid": "e92c554c29e8a970",
+        "name": "Schematic1",
+        "board": "b4422613a84b0a39",
+        "source": "",
+        "version": "1796712743710",
+        "updateTime": 1796712743710
+      }
+    },
+    "sheets": {
+      "e86a6187d2902106": {
+        "uuid": "e86a6187d2902106",
+        "title": "P1",
+        "schematic_uuid": "e92c554c29e8a970",
+        "zIndex": 1,
+        "source": "",
+        "version": "1796712743711",
+        "updateTime": 1796712743711
+      }
+    },
+    "pcbs": {
+      "71a426f130f55382": {
+        "uuid": "71a426f130f55382",
+        "title": "PCB1",
+        "board": "b4422613a84b0a39",
+        "parent_uuid": "",
+        "source": "",
+        "version": "1796712743706",
+        "updateTime": 1796712743706
+      }
+    },
+    "panels": {},
+    "blockSymbols": {},
+    "owner": {
+      "uuid": "0f19f10d5b0999173b50c3fad7d50514"
+    },
+    "simSchematics": {},
+    "simulations": {}
+  },
+  "config": {
+    "defaultSheet": "",
+    "settings": {}
+  }
+}
