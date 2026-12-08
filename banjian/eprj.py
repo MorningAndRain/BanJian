@@ -18,6 +18,22 @@ SOURCE_SUFFIXES = {
 }
 INDEX_SUFFIX = ".eprj3"
 
+# 已认得并验证过的记录类型。两个来源：
+# 1. 官方格式说明（easyeda/easyeda-file-format）示例里出现过的 63 种；
+# 2. 本仓库 7 个样本工程里实际出现、但说明里还没写的 2 种
+#    （D3_ATTRIBUTE、ELE_PLACEHOLDER，由官方 build 脚本写出）。
+# 遇到这个集合之外的类型时，板鉴直接失败而不是"看不懂就跳过"——
+# 静默跳过会让检查在不知不觉中少看一块板。
+KNOWN_TYPES = frozenset("""
+ACTIVE_LAYER ARC ATTR BEZIER BOSS BUS BUSENTRY CANVAS CIRCLE COMPONENT CONNECT
+CREASE D3_ATTRIBUTE DELETE_DOC DIMENSION DOCHEAD ELE_PLACEHOLDER ELLIPSE EQLEN_GRP
+FILL FPC_FILL GROUP GROUP_DATA GROUP_INDEX IMAGE INSTANCE_ATTR ITEM_ORDER LAYER
+LAYER_PHYS LINE META META_CREATE META_MODIFY NET OBJ PAD PAD_NET PANELIZE
+PANELIZE_SIDE PANELIZE_STAMP PART PIN POLY POUR POURED PREFERENCE PRIMITIVE PROP
+RADIUS RECT REGION REUSE_BLOCK RULE RULE_SELECTOR RULE_TEMPLATE SHELL SHELL_ENTITY
+SILK_OPTS STRING TABLE TEARDROP TEXT TYPE VIA WIRE
+""".split())
+
 
 class SourceError(Exception):
     """源码文件在某一行不合法。"""
@@ -89,6 +105,13 @@ def read_source(path, strict=True):
                 if strict:
                     raise SourceError(path, lineno, "缺少 '||' 分隔符")
                 continue
+            record_type = head.get("type")
+            if record_type not in KNOWN_TYPES:
+                if strict:
+                    raise SourceError(
+                        path, lineno,
+                        "不认识的记录类型 %r —— 板鉴只解析已验证的格式。"
+                        "遇到新类型请把该文件发回项目维护者，不要静默跳过" % (record_type,))
             body_text = body_text.strip()
             if not body_text:
                 records.append(Record(lineno, head, None, True))

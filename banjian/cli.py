@@ -75,7 +75,7 @@ def cmd_doctor(args):
 
 
 def _doctor_pcb(project, name, path):
-    records = eprj.read_source(path)
+    records = eprj.read_source(path, strict=False)
     documents = eprj.iter_documents(records)
     document = netlist.pcb_document(records)
     if document is None:
@@ -103,6 +103,12 @@ def _doctor_pcb(project, name, path):
     print("   位号   : %d  焊盘: %d  网络: %d" % (
         len(netlist.designators(live)), len(board.pads), len(board.nodes)))
     print("   悬空脚 : %d（无网络归属）" % floating)
+    unknown = sorted({record.type for record in document.records} - eprj.KNOWN_TYPES,
+                     key=lambda value: str(value))
+    if unknown:
+        print("   未知类型: %s（check 会在此直接失败）"
+              % ", ".join(repr(value) for value in unknown))
+        return len(unknown)
     if dangling:
         print("   未声明 : %s" % ", ".join(sorted(dangling)))
         return len(dangling)
