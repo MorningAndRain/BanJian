@@ -24,11 +24,16 @@ jobs:
 
   compat:
     name: 兼容性 ${{ matrix.python }}
-    runs-on: ubuntu-latest
+    # 3.8 在 ubuntu-24.04（ubuntu-latest）上已不在官方 toolcache 里，必须用 22.04
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.8", "3.12"]
+        include:
+          - python: "3.8"
+            os: ubuntu-22.04
+          - python: "3.12"
+            os: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
