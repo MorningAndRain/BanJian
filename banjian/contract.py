@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """契约层：从参考板抽出一份可复用的电气意图，写成 JSON。"""
 
 import json
@@ -7,12 +7,20 @@ import re
 from . import netlist as netlist_mod
 from . import sch
 
-VERSION = 1
+VERSION = 2
 
 # 引脚名里算「电源脚」的那些：决定哪些网络是电源轨
 POWER_PINS = re.compile(r"^(V?DD|V?CC|VIN|VOUT|VBAT|VBUS|V\d+V\d*|VDDA|AVDD|DVDD|VEE|VSS)$")
 # 引脚名里算「使能/复位脚」的那些：要求连接不漂移
 ENABLE_PINS = re.compile(r"^(EN|ENABLE|RST|RESET|NRST|STBY|SHDN|PWR_EN|PDWN)$")
+
+# 总线：网名后缀 → 角色；一条总线至少凑齐两个角色才算接口
+BUS_ROLES = (
+    ("i2c", ("SCL", "SDA")),
+    ("spi", ("SCK", "MOSI", "MISO", "CS")),
+    ("uart", ("TX", "RX")),
+)
+_LINE = re.compile(r"^(?P<bus>[A-Za-z][A-Za-z0-9]*)_(?P<role>SCL|SDA|SCK|MISO|MOSI|CS|TX|RX)$")
 
 _RAIL_VOLTAGE = re.compile(r"^(\d+)V(\d*)$")
 
@@ -37,6 +45,65 @@ def _value_of(attrs):
         if attrs.get(key):
             return str(attrs[key])
     return ""
+
+
+def _interface_type(roles):
+    for kind, known in BUS_ROLES:
+        if len(roles) >= 2 and roles <= set(known):
+            return kind
+    return None
+
+
+def _pullups(pads, lines, rails):
+    """每条线上「一端在本线、另一端在非地电源轨」的电阻。"""
+    ground = set(name for name, rail in rails.items() if rail.get("ground"))
+    ends = {}
+    for pad in pads:
+        if pad.ref:
+            ends.setdefault(pad.ref, set()).add(pad.net)
+    pullups = {}
+    for role, net in lines.items():
+        refs = []
+        for ref in sorted(ends):
+            other = ends[ref] - {net}
+            if not ref.startswith("R") or len(ends[ref]) != 2 or net not in ends[ref]:
+                continue
+            rail = other.pop()
+            if rail in rails and rail not in ground:
+                refs.append(ref)
+        pullups[role] = refs
+    return pullups
+
+
+def extract_interfaces(pads, rails):
+    """按网名把总线归组：``I2C_SCL`` + ``I2C_SDA`` → 一条 I2C 接口。
+
+    这层是官方工具没有的：它只知道「谁和谁在一个网」，不知道
+    「这两根线是一对差分以外的总线，芯片的哪个脚应该接哪根线」。
+    """
+    groups = {}
+    for pad in pads:
+        match = _LINE.match(pad.net or "")
+        if not pad.ref or not match:
+            continue
+        groups.setdefault(match.group("bus"), {})[match.group("role")] = pad.net
+    interfaces = {}
+    for bus, lines in groups.items():
+        kind = _interface_type(set(lines))
+        if not kind:
+            continue
+        members = {}
+        for role, net in lines.items():
+            for pad in pads:
+                if pad.net == net:
+                    members.setdefault(pad.ref, {})[pad.num] = role
+        interfaces[bus] = {
+            "type": kind,
+            "lines": dict(sorted(lines.items())),
+            "members": {ref: dict(sorted(members[ref].items())) for ref in sorted(members)},
+            "pullups": _pullups(pads, lines, rails),
+        }
+    return interfaces
 
 
 def extract(project, catalog=None, pcb_index=0):
@@ -80,6 +147,7 @@ def extract(project, catalog=None, pcb_index=0):
         "board": board.pcb,
         "rails": rails,
         "components": {ref: components[ref] for ref in sorted(components)},
+        "interfaces": extract_interfaces(board.pads, rails),
     }
 
 

@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """``bj`` 命令行入口。"""
 
 import argparse
@@ -135,8 +135,8 @@ def cmd_check(args):
         print("---- %d 处违规：%s" % (len(findings),
                                      "  ".join("%s×%d" % (r, counter[r]) for r in sorted(counter))))
         return EXIT_PROBLEM
-    print("---- 契约检查通过（%d 个元件 / %d 条电源轨）" % (
-        len(data["components"]), len(data["rails"])))
+    print("---- 契约检查通过（%d 个元件 / %d 条电源轨 / %d 条接口）" % (
+        len(data["components"]), len(data["rails"]), len(data.get("interfaces") or {})))
     return EXIT_OK
 
 

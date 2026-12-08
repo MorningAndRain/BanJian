@@ -3,7 +3,7 @@
 
 import importlib
 
-MODULES = ("power",)
+MODULES = ("power", "interface")
 
 
 def load_all():
