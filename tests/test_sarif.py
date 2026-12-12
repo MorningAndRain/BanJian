@@ -74,6 +74,42 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(payload["runs"][0]["results"], [])
         self.assertTrue(payload["runs"][0]["tool"]["driver"]["rules"])
 
+    def test_help_uri_points_at_the_right_case_doc(self):
+        uris = {rule["id"]: rule["helpUri"] for rule in self.rules}
+        self.assertTrue(uris["IF001"].endswith("/案例B-接口.md"))
+        self.assertTrue(uris["INT001"].endswith("/项目说明.md"))
+        self.assertTrue(uris["GEO001"].endswith("/案例C-几何.md"))
+
+    def test_markdown_link_in_message_is_neutralised(self):
+        item = {"rule": "PWR001", "severity": "error", "file": "pcb/PCB1.epcb2",
+                "line": 3, "message": "看 [这里](https://evil.example/x)"}
+        result = sarif.build([item], "0.8.0")["runs"][0]["results"][0]
+        self.assertNotIn("[这里](", result["message"]["text"])
+        self.assertIn("\\[这里\\]", result["message"]["text"])
+
+    def test_fingerprint_survives_line_shift(self):
+        base = {"rule": "PWR003", "severity": "error", "file": "pcb/PCB1.epcb2",
+                "message": "电源轨 3V3 上没有对地电容"}
+        first = dict(base, line=10)
+        second = dict(base, line=99)
+        one = sarif.build([first], "0.8.0")["runs"][0]["results"][0]
+        two = sarif.build([second], "0.8.0")["runs"][0]["results"][0]
+        self.assertEqual(one["partialFingerprints"], two["partialFingerprints"])
+        self.assertEqual(len(one["partialFingerprints"]["primaryLocationLineHash"]), 16)
+
+    def test_bad_line_falls_back_to_one(self):
+        item = {"rule": "IF001", "severity": "error", "file": "pcb/PCB1.epcb2",
+                "line": 0, "message": "x"}
+        result = sarif.build([item], "0.8.0")["runs"][0]["results"][0]
+        self.assertEqual(result["locations"][0]["physicalLocation"]["region"]["startLine"], 1)
+
+    def test_spaces_in_path_are_percent_encoded(self):
+        item = {"rule": "GEO001", "severity": "error", "file": "my board/pcb/PCB1.epcb2",
+                "line": 5, "message": "x"}
+        uri = sarif.build([item], "0.8.0")["runs"][0]["results"][0]["locations"][0][
+            "physicalLocation"]["artifactLocation"]["uri"]
+        self.assertEqual(uri, "my%20board/pcb/PCB1.epcb2")
+
 
 class CliTest(unittest.TestCase):
     def setUp(self):

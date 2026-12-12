@@ -72,13 +72,29 @@ class CompareTest(unittest.TestCase):
         self.assertTrue(changes)
         self.assertTrue(all(item["looser"] for item in changes))
 
-    def test_pin_change_reported_but_not_looser(self):
+    def test_pin_change_is_looser(self):
         data = _load()
         data["components"]["U3"]["pins"]["3"]["net"] = "GND"
         changes = diff.compare(_load(), data)
         self.assertEqual(len(changes), 1)
         self.assertEqual(changes[0]["path"], "components.U3.pins.3.net")
-        self.assertFalse(changes[0]["looser"])
+        self.assertTrue(changes[0]["looser"])
+
+    def test_removed_component_is_looser_and_collapsed(self):
+        data = _load()
+        del data["components"]["U3"]
+        changes = diff.compare(_load(), data)
+        self.assertEqual([item["path"] for item in changes], ["components.U3"])
+        self.assertTrue(changes[0]["looser"])
+        self.assertTrue(changes[0]["whole"])
+        self.assertIn("整个元件", diff.describe(changes[0]))
+
+    def test_added_component_is_not_looser(self):
+        data = _load()
+        data["components"]["U9"] = data["components"]["U3"]
+        changes = diff.compare(_load(), data)
+        self.assertTrue(changes)
+        self.assertFalse(any(item["looser"] for item in changes))
 
     def test_added_rail_is_not_looser(self):
         data = _load()

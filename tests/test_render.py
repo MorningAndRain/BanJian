@@ -87,5 +87,39 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(findings[1]["nets"], ["USB_DP", "USB_DN"])
 
 
+class DegenerateBoardTest(unittest.TestCase):
+    """畸形工程不该把画图器带崩，也不该吐出兜不住的尺寸。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.out = os.path.join(self.tmp.name, "degenerate.svg")
+
+    def _panel(self, **overrides):
+        panel = {"title": "测试板", "x0": 0, "y0": 0, "width": 100, "height": 100,
+                 "pads": [], "tracks": [], "vias": [], "comps": []}
+        panel.update(overrides)
+        return panel
+
+    def test_zero_width_board_does_not_crash(self):
+        from banjian import render
+        path = render.write_svg([self._panel(width=0, height=0)], [[]], self.out)
+        self.assertTrue(os.path.exists(path))
+        ET.parse(path)
+
+    def test_skinny_board_is_capped_in_height(self):
+        from banjian import render
+        path = render.write_svg([self._panel(width=10, height=100000)], [[]], self.out)
+        root = ET.parse(path).getroot()
+        self.assertLessEqual(int(root.get("height")), render.MAX_PANEL_H + 400)
+
+    def test_non_finite_track_is_dropped(self):
+        from banjian import render
+        tracks = [{"net": "A", "x1": float("nan"), "y1": 0, "x2": 1, "y2": 1, "width": 6}]
+        path = render.write_svg([self._panel(tracks=tracks)], [[]], self.out)
+        with open(path, "r", encoding="utf-8") as handle:
+            self.assertNotIn("nan", handle.read().lower())
+
+
 if __name__ == "__main__":
     unittest.main()
