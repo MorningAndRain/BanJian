@@ -1,0 +1,95 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# 外部 action 全部按提交号固定，避免上游改标签时被动升级；升级时只改这里的 SHA。
+jobs:
+  demo:
+    name: 三案例 + 单测
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+      - name: 一条命令跑完三个案例
+        run: python3 bj.py demo
+      - name: 单元测试
+        run: python3 -m unittest discover -s tests
+
+  compat:
+    name: 兼容性 ${{ matrix.python }}
+    # 3.8 在 ubuntu-24.04（ubuntu-latest）上已不在官方 toolcache 里，必须用 22.04
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python: "3.8"
+            os: ubuntu-22.04
+          - python: "3.12"
+            os: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: 单元测试
+        run: python3 -m unittest discover -s tests
+      - name: 一条命令跑完三个案例
+        run: python3 bj.py demo
+
+  sarif:
+    name: 告警上传
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+      - name: 准备目录
+        run: mkdir -p bj-sarif
+      # 三个案例本来就是「有违规」的样本，检查退出码非零是预期结果
+      - name: 案例 A 电源域
+        continue-on-error: true
+        run: >-
+          python3 bj.py check tests/fixtures/case_a/revb
+          --contract tests/fixtures/case_a/contract.json
+          --catalog tests/fixtures/case_a/parts.json
+          --sarif bj-sarif/case-a.sarif
+      - name: 案例 B 接口
+        continue-on-error: true
+        run: >-
+          python3 bj.py check tests/fixtures/case_b/revb
+          --contract tests/fixtures/case_b/contract.json
+          --sarif bj-sarif/case-b.sarif
+      - name: 案例 C 几何
+        continue-on-error: true
+        run: >-
+          python3 bj.py check tests/fixtures/case_c/revb
+          --contract tests/fixtures/case_c/contract.json
+          --sarif bj-sarif/case-c.sarif
+      - name: 上传案例 A
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        with:
+          sarif_file: bj-sarif/case-a.sarif
+          category: banjian-case-a
+      - name: 上传案例 B
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        with:
+          sarif_file: bj-sarif/case-b.sarif
+          category: banjian-case-b
+      - name: 上传案例 C
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        with:
+          sarif_file: bj-sarif/case-c.sarif
+          category: banjian-case-c
