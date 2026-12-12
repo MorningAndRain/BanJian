@@ -29,6 +29,7 @@ BANNER_H = 54
 TITLE_H = 26
 PANEL_GAP = 34
 CAPTION_H = 22
+LEGEND_ROW_H = 22
 
 
 def _meta(doc):
@@ -169,6 +170,17 @@ def _caption(finding):
     return finding["message"]
 
 
+def _legend_rows(colors, width):
+    """图例按宽度换行；先把行数算出来，SVG 高度才不会裁掉最后几行。"""
+    rows, x = 1, MARGIN + 84
+    for net in sorted(colors):
+        x += 17 + 9 * len(net) + 26
+        if x > width - 140:
+            rows += 1
+            x = MARGIN + 84
+    return rows
+
+
 def _scale_for(panels):
     """等比缩放到版面宽度；细长板再按高度封顶，避免出一张几万像素高的图。"""
     width = max(panel["width"] for panel in panels)
@@ -188,7 +200,8 @@ def write_svg(panels, results, out, verdict=None):
     heights = [panel["height"] * scale for panel in panels]
     captions = [(index, item) for index, found in enumerate(results) for item in found]
     width = PANEL_W + MARGIN * 2
-    legend_h = 26 + CAPTION_H * len(captions) + 26
+    legend_h = (26 + CAPTION_H * len(captions) + 26
+                + (_legend_rows(colors, width) - 1) * LEGEND_ROW_H)
     height = int(MARGIN + BANNER_H + sum(TITLE_H + h + PANEL_GAP for h in heights) + legend_h)
 
     parts = ['<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" '
@@ -284,7 +297,7 @@ def write_svg(panels, results, out, verdict=None):
                      % (legend_x + 17, legend_y + 13, INK, escape(net)))
         legend_x += 17 + 9 * len(net) + 26
         if legend_x > width - 140:
-            legend_x, legend_y = MARGIN + 84, legend_y + 22
+            legend_x, legend_y = MARGIN + 84, legend_y + LEGEND_ROW_H
     if captions:
         parts.append('<rect x="%d" y="%d" width="12" height="12" rx="2" fill="%s"/>'
                      % (legend_x, legend_y + 2, ALERT))

@@ -77,56 +77,68 @@ class Record(object):
         return "<%s ticket=%s id=%s L%d>" % (self.type, self.ticket, self.id, self.lineno)
 
 
+def _read_lines(path, strict):
+    """严格模式用严格 UTF-8 解码；坏字节不能被替换成 U+FFFD 后蒙混过关。"""
+    errors = "strict" if strict else "replace"
+    try:
+        with open(path, "r", encoding="utf-8", errors=errors) as handle:
+            for line in handle:
+                yield line
+    except UnicodeDecodeError as exc:
+        if strict:
+            raise SourceError(path, 0, "不是合法 UTF-8：%s" % exc)
+        raise
+
+
 def read_source(path, strict=True):
     """读一个源码文件，返回 :class:`Record` 列表。
 
     strict=False 时跳过坏行（供 ``doctor`` 做体检用），否则抛 :class:`SourceError`。
     """
     records = []
-    with open(path, "r", encoding="utf-8", errors="replace") as handle:
-        for lineno, raw in enumerate(handle, 1):
-            line = raw.rstrip("\r\n")
-            if not line.strip():
-                continue
-            if line.endswith("|"):
-                line = line[:-1]
-            head_text, sep, body_text = line.partition("||")
-            try:
-                head = json.loads(head_text)
-            except ValueError as exc:
-                if strict:
-                    raise SourceError(path, lineno, "外层头不是合法 JSON：%s" % exc)
-                continue
-            if not isinstance(head, dict):
-                if strict:
-                    raise SourceError(path, lineno, "外层头不是 JSON 对象")
-                continue
-            if not sep:
-                if strict:
-                    raise SourceError(path, lineno, "缺少 '||' 分隔符")
-                continue
-            record_type = head.get("type")
-            if record_type not in KNOWN_TYPES:
-                if strict:
-                    raise SourceError(
-                        path, lineno,
-                        "不认识的记录类型 %r —— 板鉴只解析已验证的格式。"
-                        "遇到新类型请把该文件发回项目维护者，不要静默跳过" % (record_type,))
-            body_text = body_text.strip()
-            if not body_text:
-                records.append(Record(lineno, head, None, True))
-                continue
-            try:
-                body = json.loads(body_text)
-            except ValueError as exc:
-                if strict:
-                    raise SourceError(path, lineno, "原子数据不是合法 JSON：%s" % exc)
-                continue
-            if not isinstance(body, dict):
-                if strict:
-                    raise SourceError(path, lineno, "原子数据不是 JSON 对象")
-                continue
-            records.append(Record(lineno, head, body, False))
+    for lineno, raw in enumerate(_read_lines(path, strict), 1):
+        line = raw.rstrip("\r\n")
+        if not line.strip():
+            continue
+        if line.endswith("|"):
+            line = line[:-1]
+        head_text, sep, body_text = line.partition("||")
+        try:
+            head = json.loads(head_text)
+        except ValueError as exc:
+            if strict:
+                raise SourceError(path, lineno, "外层头不是合法 JSON：%s" % exc)
+            continue
+        if not isinstance(head, dict):
+            if strict:
+                raise SourceError(path, lineno, "外层头不是 JSON 对象")
+            continue
+        if not sep:
+            if strict:
+                raise SourceError(path, lineno, "缺少 '||' 分隔符")
+            continue
+        record_type = head.get("type")
+        if record_type not in KNOWN_TYPES:
+            if strict:
+                raise SourceError(
+                    path, lineno,
+                    "不认识的记录类型 %r —— 板鉴只解析已验证的格式。"
+                    "遇到新类型请把该文件发回项目维护者，不要静默跳过" % (record_type,))
+        body_text = body_text.strip()
+        if not body_text:
+            records.append(Record(lineno, head, None, True))
+            continue
+        try:
+            body = json.loads(body_text)
+        except ValueError as exc:
+            if strict:
+                raise SourceError(path, lineno, "原子数据不是合法 JSON：%s" % exc)
+            continue
+        if not isinstance(body, dict):
+            if strict:
+                raise SourceError(path, lineno, "原子数据不是 JSON 对象")
+            continue
+        records.append(Record(lineno, head, body, False))
     return records
 
 

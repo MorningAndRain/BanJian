@@ -9,6 +9,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from banjian import contract, eprj, netlist, rules  # noqa: E402
+from banjian.rules import power  # noqa: E402
 
 CASE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "case_a")
 
@@ -43,7 +44,47 @@ class ContractExtractTest(unittest.TestCase):
         self.assertIsNone(contract.guess_voltage("VIN"))
 
 
+class DeratingTest(unittest.TestCase):
+    def setUp(self):
+        pad = netlist.Pad("U9", "1", "3V3", "comp-U9", "x.epcb2", 1)
+        self.board = netlist.Netlist("PCB1", [pad], {"3V3": [pad]})
+        self.contract = {
+            "rails": {"3V3": {"voltage": 3.3, "ground": False}},
+            "components": {"U9": {"value": "", "pins": {
+                "1": {"net": "3V3", "name": "VDD"}}}},
+            "interfaces": {},
+            "geometry": {},
+        }
+
+    def test_without_derating_the_absolute_limit_is_used(self):
+        catalog = {"parts": {"U9": {"maxV": 3.6}}}
+        self.assertEqual([], power.check(self.contract, self.board, catalog))
+
+    def test_per_part_derating_tightens_the_limit(self):
+        catalog = {"parts": {"U9": {"maxV": 3.6, "derating": 0.8}}}
+        found = power.check(self.contract, self.board, catalog)
+        self.assertEqual(["PWR002"], [item["rule"] for item in found])
+        self.assertIn("降额", found[0]["message"])
+
+    def test_global_derating_tightens_the_limit(self):
+        catalog = {"derating": 0.8, "parts": {"U9": {"maxV": 3.6}}}
+        found = power.check(self.contract, self.board, catalog)
+        self.assertEqual(["PWR002"], [item["rule"] for item in found])
+
+
 class PowerRulesTest(unittest.TestCase):
+    def test_rail_without_reference_decoupling_is_quiet(self):
+        pad = netlist.Pad("U9", "1", "VREF", "comp-U9", "x.epcb2", 1)
+        board = netlist.Netlist("PCB1", [pad], {"VREF": [pad]})
+        data = {
+            "rails": {"VREF": {"voltage": None, "ground": False}},
+            "components": {"U9": {"value": "", "pins": {
+                "1": {"net": "VREF", "name": "VDD"}}}},
+            "interfaces": {},
+            "geometry": {},
+        }
+        self.assertEqual([], power.check(data, board))
+
     def setUp(self):
         self.catalog = _json("parts.json")
         self.contract = contract.load(os.path.join(CASE, "contract.json"))
@@ -55,6 +96,11 @@ class PowerRulesTest(unittest.TestCase):
         findings = rules.run(self.contract, _board("revb"), self.catalog)
         self.assertEqual([f["rule"] for f in findings],
                          ["PWR001", "PWR002", "PWR004", "PWR003"])
+
+    def test_pwr003_is_a_warning(self):
+        findings = rules.run(self.contract, _board("revb"), self.catalog)
+        pwr003 = [item for item in findings if item["rule"] == "PWR003"][0]
+        self.assertEqual("warning", pwr003["severity"])
 
     def test_findings_point_at_the_pad(self):
         findings = rules.run(self.contract, _board("revb"), self.catalog)

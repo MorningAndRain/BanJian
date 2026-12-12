@@ -9,15 +9,21 @@
 RULE_TITLES = {
     "GEO001": "线宽塌陷",
     "GEO002": "差分对不等长",
+    "GEO003": "差分对过孔/层漂移",
+    "GEO004": "差分对含未统计铜箔",
 }
 
 
+def _layers(values):
+    return "[%s]" % ", ".join(str(item) for item in sorted(values, key=str))
+
+
 def _finding(rule, message, file=None, line=None, subject=None, expected=None,
-             actual=None, nets=None):
+             actual=None, nets=None, severity="error"):
     return {
         "rule": rule,
         "title": RULE_TITLES[rule],
-        "severity": "error",
+        "severity": severity,
         "message": message,
         "file": file,
         "line": line,
@@ -87,5 +93,50 @@ def check(contract, netlist, catalog=None, geometry=None):
             file=file, line=line, subject=base,
             expected="±%.0f mil" % (ref_skew + tolerance),
             actual="%.0f mil" % now_skew, nets=(positive, negative)))
+
+    # 差分对的过孔/层漂移：3V3/GND 这类大网的过孔数会随重布线自然变化，
+    # 只对 SI 敏感的差分对做检查，避免把合法改版报成违规。
+    for base in sorted(spec.get("pairs") or {}):
+        pair = spec["pairs"][base]
+        for role in ("P", "N"):
+            net = pair.get(role)
+            if not net:
+                continue
+            reference_net = reference.get(net) or {}
+            current = stats.get(net) or {}
+            file, line = current.get("file"), current.get("line")
+            if file is None:
+                file, line = _anchor(netlist, net)
+            ref_vias = reference_net.get("vias")
+            now_vias = current.get("vias")
+            if (ref_vias is not None and now_vias is not None
+                    and now_vias > ref_vias):
+                findings.append(_finding(
+                    "GEO003",
+                    "%s 的过孔从参考板的 %d 个增加到 %d 个"
+                    % (net, ref_vias, now_vias),
+                    file=file, line=line, subject=net,
+                    expected="%d 个" % ref_vias, actual="%d 个" % now_vias,
+                    nets=(net,), severity="warning"))
+            ref_layers = reference_net.get("layers")
+            now_layers = current.get("layers")
+            if (ref_layers is not None and now_layers is not None
+                    and set(ref_layers) != set(now_layers)):
+                findings.append(_finding(
+                    "GEO003",
+                    "%s 的走线层从参考板的 %s 变成 %s"
+                    % (net, _layers(ref_layers), _layers(now_layers)),
+                    file=file, line=line, subject=net,
+                    expected=_layers(ref_layers), actual=_layers(now_layers),
+                    nets=(net,), severity="warning"))
+            unsupported = current.get("unsupported") or 0
+            if unsupported:
+                findings.append(_finding(
+                    "GEO004",
+                    "%s 有 %d 个 POLY/ARC/POUR/FILL 铜箔图元，"
+                    "当前长度/线宽统计不完整" % (net, unsupported),
+                    file=file, line=line, subject=net,
+                    expected="仅 LINE/VIA", actual="%d 个其它图元" % unsupported,
+                    nets=(net,)))
 
     return findings

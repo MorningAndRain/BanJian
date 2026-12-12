@@ -103,6 +103,70 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(len(changes), 2)
         self.assertFalse(any(item["looser"] for item in changes))
 
+    def test_ruleset_change_is_looser(self):
+        data = _load()
+        data["ruleset"] = data["ruleset"] + 1
+        changes = diff.compare(_load(), data)
+        self.assertEqual([(item["path"], item["looser"]) for item in changes],
+                         [("ruleset", True)])
+
+    def test_connector_pin_change_is_looser(self):
+        data = _load()
+        data["connectors"]["J1"]["1"] = "GND"
+        changes = diff.compare(_load(), data)
+        self.assertEqual([(item["path"], item["looser"]) for item in changes],
+                         [("connectors.J1.1", True)])
+
+    def test_rail_voltage_changed_is_looser(self):
+        data = _load()
+        data["rails"]["3V3"]["voltage"] = None
+        changes = diff.compare(_load(), data)
+        self.assertEqual([(item["path"], item["looser"]) for item in changes],
+                         [("rails.3V3.voltage", True)])
+
+    def test_rail_widened_to_ground_is_looser(self):
+        data = _load()
+        data["rails"]["3V3"]["ground"] = True
+        changes = diff.compare(_load(), data)
+        self.assertEqual([(item["path"], item["looser"]) for item in changes],
+                         [("rails.3V3.ground", True)])
+
+    def test_interface_member_role_swap_is_looser(self):
+        data = _load()
+        u3 = data["interfaces"]["I2C"]["members"]["U3"]
+        u3["3"], u3["4"] = u3["4"], u3["3"]
+        changes = diff.compare(_load(), data)
+        self.assertEqual(len(changes), 2)
+        self.assertTrue(all(item["looser"] for item in changes))
+
+    def test_interface_line_retarget_is_looser(self):
+        data = _load()
+        data["interfaces"]["I2C"]["lines"]["SDA"] = "GND"
+        changes = diff.compare(_load(), data)
+        self.assertEqual([(item["path"], item["looser"]) for item in changes],
+                         [("interfaces.I2C.lines.SDA", True)])
+
+    def test_geometry_width_lowered_is_looser(self):
+        data = _load()
+        data["geometry"]["nets"]["USB_DP"]["width"] = 5
+        changes = diff.compare(_load(), data)
+        self.assertEqual([(item["path"], item["looser"]) for item in changes],
+                         [("geometry.nets.USB_DP.width", True)])
+
+    def test_geometry_length_changed_is_looser(self):
+        data = _load()
+        data["geometry"]["nets"]["USB_DP"]["length"] = 1800.0
+        changes = diff.compare(_load(), data)
+        self.assertEqual([(item["path"], item["looser"]) for item in changes],
+                         [("geometry.nets.USB_DP.length", True)])
+
+    def test_component_value_changed_is_looser(self):
+        data = _load()
+        data["components"]["U3"]["value"] = "OTHER_PART"
+        changes = diff.compare(_load(), data)
+        self.assertEqual([(item["path"], item["looser"]) for item in changes],
+                         [("components.U3.value", True)])
+
 
 class CliTest(unittest.TestCase):
     def setUp(self):

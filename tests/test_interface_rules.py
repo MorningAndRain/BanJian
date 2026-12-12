@@ -9,6 +9,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from banjian import contract, eprj, netlist, rules  # noqa: E402
+from banjian.rules import interface  # noqa: E402
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
 CASE_B = os.path.join(TESTS, "fixtures", "case_b")
@@ -39,6 +40,42 @@ class InterfaceExtractTest(unittest.TestCase):
 
     def test_board_without_bus(self):
         self.assertEqual(_json(os.path.join(CASE_A, "contract.json"))["interfaces"], {})
+
+
+class PullupRailTest(unittest.TestCase):
+    def test_pullup_rail_move_is_reported(self):
+        contract_data = {
+            "rails": {
+                "3V3": {"voltage": 3.3, "ground": False},
+                "5V": {"voltage": 5.0, "ground": False},
+                "GND": {"voltage": None, "ground": True},
+            },
+            "components": {
+                "U3": {"value": "", "pins": {
+                    "1": {"net": "I2C_SDA", "name": "SDA"}}},
+                "R4": {"value": "", "pins": {
+                    "1": {"net": "I2C_SDA", "name": "1"},
+                    "2": {"net": "3V3", "name": "2"}}},
+            },
+            "interfaces": {"I2C": {
+                "type": "i2c",
+                "lines": {"SDA": "I2C_SDA"},
+                "members": {"U3": {"1": "SDA"}},
+                "pullups": {"SDA": ["R4"]},
+            }},
+            "geometry": {},
+        }
+        pads = [
+            netlist.Pad("U3", "1", "I2C_SDA", "c-U3", "x.epcb2", 1),
+            netlist.Pad("R4", "1", "I2C_SDA", "c-R4", "x.epcb2", 2),
+            netlist.Pad("R4", "2", "5V", "c-R4", "x.epcb2", 3),
+        ]
+        board = netlist.Netlist(
+            "PCB1", pads, {"I2C_SDA": [pads[0], pads[1]], "5V": [pads[2]]})
+        found = interface.check(contract_data, board)
+        self.assertEqual(["IF003"], [item["rule"] for item in found])
+        self.assertIn("3V3", found[0]["message"])
+        self.assertIn("5V", found[0]["message"])
 
 
 class InterfaceRulesTest(unittest.TestCase):

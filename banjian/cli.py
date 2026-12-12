@@ -3,25 +3,35 @@
 
 import argparse
 import json
+import math
 import os
 import sys
 import time
 import traceback
 from collections import Counter
 
-from . import __version__, contract, diff, eprj, geometry, netlist, render, rules, sarif
+from . import __version__, contract, diff, eprj, geometry, netlist, render, rules, sarif, sch
 
 EXIT_OK = 0
 EXIT_PROBLEM = 1
 EXIT_USAGE = 2
 EXIT_INTERNAL = 3
 
+SEVERITY_RANK = {"note": 0, "warning": 1, "error": 2}
+
+
+def _blocking(findings, fail_on):
+    threshold = SEVERITY_RANK.get(fail_on, SEVERITY_RANK["error"])
+    return [item for item in findings
+            if SEVERITY_RANK.get(item.get("severity"), 2) >= threshold]
+
 USAGE = """bj - 板鉴 · 参考板设计契约检查
 
-  bj extract <工程目录> [-o 契约.json] [--catalog 器件.json]
+  bj extract <工程目录> [-o 契约.json] [--catalog 器件.json] [--pcb 名称]
                                     从参考板抽设计契约
   bj check   <工程目录> --contract 契约.json [--catalog 器件.json] [--json]
-                                     [--only PWR,IF] [--sarif 结果.sarif]
+                                     [--pcb 名称] [--only PWR,IF] [--sarif 结果.sarif]
+                                     [--fail-on note|warning|error]
                                      按契约检查改版板
   bj diff    <旧契约.json> <新契约.json> [--json]
                                     比两份契约，约束被改松了才报错
@@ -123,7 +133,11 @@ def _doctor_pcb(project, name, path):
 def cmd_extract(args):
     project = _open(args)
     catalog = _load_catalog(args.catalog)
-    data = contract.extract(project, catalog)
+    index = _select_pcb(project, args.pcb)
+    if index is None:
+        return EXIT_USAGE
+    data = contract.extract(project, catalog, pcb_index=index,
+                            allow_unnamed=args.allow_unnamed)
     if args.out:
         contract.dump(data, args.out)
         print("契约已写入 %s（%d 个元件 / %d 条电源轨）" % (
@@ -141,12 +155,17 @@ def cmd_check(args):
     except (OSError, ValueError) as exc:
         sys.stderr.write("读取契约失败：%s\n" % exc)
         return EXIT_USAGE
-    boards = netlist.project_netlist(project)
-    if not boards:
-        sys.stderr.write("工程里没有 .epcb2 文件\n")
+    index = _select_pcb(project, args.pcb, data)
+    if index is None:
         return EXIT_USAGE
-    copper = geometry.read_copper(project.pcbs[0][1], project.root)
-    findings = rules.run(data, boards[0], catalog, geometry=copper.stats())
+    pcb_name, pcb_path = project.pcbs[index]
+    if data.get("board") and data["board"] != pcb_name:
+        sys.stderr.write("契约属于 %s，当前选择 %s；请用 --pcb 选择契约对应的板\n"
+                         % (data["board"], pcb_name))
+        return EXIT_USAGE
+    board = netlist.pcb_netlist(pcb_path, pcb_name, project.root)
+    prefixes = None
+    only_modules = None
     if args.only:
         prefixes = [item.strip().upper() for item in args.only.split(",") if item.strip()]
         known = rules.known_prefixes()
@@ -155,8 +174,23 @@ def cmd_check(args):
             sys.stderr.write("未知规则前缀：%s（可用：%s）\n"
                              % (", ".join(unknown), ", ".join(known)))
             return EXIT_USAGE
+        # 空前缀列表（如 --only ","）保持旧行为：不跑任何规则族。
+        only_modules = rules.modules_for_prefixes(prefixes) or {"__none__"}
+    copper = None
+    if only_modules is None or "geometry" in only_modules:
+        copper = geometry.read_copper(pcb_path, project.root)
+    schematic = None
+    if (_needs_schematic(data)
+            and (only_modules is None or "bom" in only_modules)):
+        schematic = _read_schematic(project)
+    findings = rules.run(data, board, catalog,
+                         only=only_modules,
+                         geometry=copper.stats() if copper is not None else None,
+                         schematic=schematic)
+    if prefixes:
         findings = [item for item in findings
                     if rules.rule_prefix(item["rule"]) in prefixes]
+    blocking = _blocking(findings, args.fail_on)
     if args.sarif:
         try:
             sarif.write(findings, args.sarif, __version__, _sarif_base(project.root))
@@ -167,7 +201,7 @@ def cmd_check(args):
               file=sys.stderr if args.json else sys.stdout)
     if args.json:
         sys.stdout.write(json.dumps(findings, ensure_ascii=False, indent=1) + "\n")
-        return EXIT_PROBLEM if findings else EXIT_OK
+        return EXIT_PROBLEM if blocking else EXIT_OK
     for item in findings:
         where = ""
         if item.get("file"):
@@ -177,6 +211,9 @@ def cmd_check(args):
         counter = Counter(item["rule"] for item in findings)
         print("---- %d 处违规：%s" % (len(findings),
                                      "  ".join("%s×%d" % (r, counter[r]) for r in sorted(counter))))
+        if not blocking:
+            print("---- 未达到 --fail-on %s，退出码 0" % args.fail_on)
+            return EXIT_OK
         return EXIT_PROBLEM
     print("---- 契约检查通过（%d 个元件 / %d 条电源轨 / %d 条接口）" % (
         len(data["components"]), len(data["rails"]), len(data.get("interfaces") or {})))
@@ -213,7 +250,10 @@ def cmd_render(args):
         findings = []
         if last and data:
             copper = geometry.read_copper(project.pcbs[0][1], project.root)
-            findings = rules.run(data, boards[0], catalog, geometry=copper.stats())
+            schematic = (_read_schematic(project)
+                         if _needs_schematic(data) else None)
+            findings = rules.run(data, boards[0], catalog,
+                                 geometry=copper.stats(), schematic=schematic)
         panels.append(render.load_panel(project.pcbs[0][1], project.root, title))
         results.append(findings)
 
@@ -274,7 +314,9 @@ def cmd_demo(args):
                 sys.stderr.write("%s/%s 里没有 PCB\n" % (name, side))
                 return EXIT_USAGE
             copper = geometry.read_copper(project.pcbs[0][1], project.root)
-            found.append(rules.run(data, board, catalog, geometry=copper.stats()))
+            schematic = _read_schematic(project) if _needs_schematic(data) else None
+            found.append(rules.run(data, board, catalog,
+                                   geometry=copper.stats(), schematic=schematic))
         reference, revision = found
         if reference or not revision:
             problems += 1
@@ -301,12 +343,79 @@ def _sarif_base(root):
     return relative.replace("\\", "/") + "/"
 
 
+def _reject_constant(value):
+    raise ValueError("非有限数值：%s" % value)
+
+
+def _finite_number(value):
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and math.isfinite(value))
+
+
+def _needs_schematic(data):
+    return any((component or {}).get("value")
+               for component in (data.get("components") or {}).values())
+
+
+def _read_schematic(project):
+    """BOM 规则需要改版板原理图的物料值；没有原理图时返回 None。"""
+    if not project.sheets:
+        return None
+    return sch.project_pins(project)
+
+
+def _select_pcb(project, requested=None, contract_data=None):
+    """选一块 PCB：显式 --pcb 优先；多板时按契约的 board 字段自动匹配。"""
+    names = [name for name, _ in project.pcbs]
+    if not names:
+        sys.stderr.write("工程里没有 .epcb2 文件\n")
+        return None
+    if requested:
+        if requested not in names:
+            sys.stderr.write("找不到 PCB %s（可用：%s）\n"
+                             % (requested, ", ".join(names)))
+            return None
+        return names.index(requested)
+    if len(names) == 1:
+        return 0
+    board = (contract_data or {}).get("board")
+    if board in names:
+        return names.index(board)
+    sys.stderr.write("工程里有 %d 块 PCB（%s），请用 --pcb 指定\n"
+                     % (len(names), ", ".join(names)))
+    return None
+
+
 def _load_catalog(path):
     if not path:
         return {}
     try:
         with open(path, "r", encoding="utf-8-sig") as handle:
-            return json.load(handle)
+            data = json.load(handle, parse_constant=_reject_constant)
+        if not isinstance(data, dict):
+            raise ValueError("顶层必须是 JSON 对象")
+        for key in ("parts", "rails"):
+            if key in data and not isinstance(data[key], dict):
+                raise ValueError("%s 必须是 JSON 对象" % key)
+        for name, voltage in (data.get("rails") or {}).items():
+            if voltage is not None and not _finite_number(voltage):
+                raise ValueError("rails.%s 不是有限数字" % name)
+        derating = data.get("derating")
+        if derating is not None and (not _finite_number(derating)
+                                     or not 0 < derating <= 1):
+            raise ValueError("derating 必须在 (0, 1] 内")
+        for ref, spec in (data.get("parts") or {}).items():
+            if not isinstance(spec, dict):
+                raise ValueError("parts.%s 必须是 JSON 对象" % ref)
+            maxv = spec.get("maxV")
+            if maxv is not None and not _finite_number(maxv):
+                raise ValueError("parts.%s.maxV 不是有限数字" % ref)
+            part_derating = spec.get("derating")
+            if part_derating is not None and (
+                    not _finite_number(part_derating)
+                    or not 0 < part_derating <= 1):
+                raise ValueError("parts.%s.derating 必须在 (0, 1] 内" % ref)
+        return data
     except (OSError, ValueError) as exc:
         sys.stderr.write("读取器件表失败：%s\n" % exc)
         raise SystemExit(EXIT_USAGE)
@@ -321,13 +430,21 @@ def build_parser():
     p_extract.add_argument("project")
     p_extract.add_argument("-o", "--out")
     p_extract.add_argument("--catalog")
+    p_extract.add_argument("--pcb", help="多板工程里选择 PCB 名称（如 PCB1）")
+    p_extract.add_argument(
+        "--allow-unnamed", action="store_true",
+        help="接受没有解析出引脚名的已连接引脚（默认直接失败）")
     p_extract.set_defaults(func=cmd_extract)
 
     p_check = sub.add_parser("check", help="按契约检查改版板")
     p_check.add_argument("project")
     p_check.add_argument("--contract", required=True)
     p_check.add_argument("--catalog")
+    p_check.add_argument("--pcb", help="多板工程里选择 PCB 名称（如 PCB1）")
     p_check.add_argument("--json", action="store_true")
+    p_check.add_argument(
+        "--fail-on", choices=("note", "warning", "error"), default="warning",
+        help="退出码门槛（默认 warning：warning 及以上算失败）")
     p_check.add_argument("--sarif")
     p_check.add_argument("--only", help="只报这些规则前缀，逗号分隔，如 PWR,IF")
     p_check.set_defaults(func=cmd_check)
@@ -385,6 +502,9 @@ def main(argv=None):
         return EXIT_USAGE
     try:
         return args.func(args)
+    except contract.ContractError as exc:
+        sys.stderr.write("契约错误：%s\n" % exc)
+        return EXIT_USAGE
     except eprj.SourceError as exc:
         sys.stderr.write("%s\n" % exc)
         return EXIT_USAGE

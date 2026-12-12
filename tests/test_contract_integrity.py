@@ -158,6 +158,72 @@ class IntegrityRulesTest(unittest.TestCase):
         self.assertEqual(["INT001"], [item["rule"] for item in found])
 
 
+class ContractShapeTest(unittest.TestCase):
+    """契约是人审、手改的；结构错误必须干净地报 ContractError。"""
+
+    def setUp(self):
+        self.data = contract.load(os.path.join(CASE_A, "contract.json"))
+        self.tmp = tempfile.mkdtemp(prefix="bj-shape-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def _write(self, data, name="contract.json"):
+        path = os.path.join(self.tmp, name)
+        with io.open(path, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, ensure_ascii=False)
+        return path
+
+    def test_null_rail_rejected(self):
+        self.data["rails"]["GND"] = None
+        with self.assertRaises(contract.ContractError):
+            contract.load(self._write(self.data))
+
+    def test_nan_voltage_rejected(self):
+        self.data["rails"]["3V3"]["voltage"] = float("nan")
+        with self.assertRaises(contract.ContractError):
+            contract.load(self._write(self.data))
+
+    def test_nonfinite_tolerance_rejected(self):
+        self.data["geometry"]["tolerances"]["width_ratio"] = float("inf")
+        with self.assertRaises(contract.ContractError):
+            contract.load(self._write(self.data))
+
+
+class VacuousContractTest(unittest.TestCase):
+    def setUp(self):
+        self.data = contract.load(os.path.join(CASE_A, "contract.json"))
+        self.data["rails"] = {}
+        self.data["interfaces"] = {}
+        self.data["geometry"]["nets"] = {}
+        self.data["geometry"]["pairs"] = {}
+        self.board = netlist.pcb_netlist(
+            os.path.join(CASE_A, "reference", "pcb", "PCB1.epcb2"))
+
+    def test_empty_constraints_are_flagged(self):
+        found = integrity.check(self.data, self.board)
+        self.assertIn("INT000", [item["rule"] for item in found])
+
+    def test_empty_ground_set_does_not_spam_pwr001(self):
+        found = rules.run(self.data, self.board)
+        self.assertEqual(["INT000"], [item["rule"] for item in found])
+
+
+class SameSheetMergeTest(unittest.TestCase):
+    def test_pins_and_attrs_are_merged(self):
+        merged = {}
+        sch._merge_component(merged, "U1",
+                             {"pins": {"1": "A"}, "attrs": {"Designator": "U1"}}, "x", 1)
+        sch._merge_component(merged, "U1",
+                             {"pins": {"2": "B"}, "attrs": {"Value": "X"}}, "x", 2)
+        self.assertEqual({"1": "A", "2": "B"}, merged["U1"]["pins"])
+        self.assertEqual("X", merged["U1"]["attrs"]["Value"])
+
+    def test_conflicting_pin_name_raises(self):
+        merged = {}
+        sch._merge_component(merged, "U1", {"pins": {"1": "A"}, "attrs": {}}, "x", 1)
+        with self.assertRaises(eprj.SourceError):
+            sch._merge_component(merged, "U1", {"pins": {"1": "B"}, "attrs": {}}, "x", 2)
+
+
 class MultiSheetTest(unittest.TestCase):
     class _Stub(object):
         def __init__(self, sheets):
@@ -186,6 +252,16 @@ class MultiSheetTest(unittest.TestCase):
         with mock.patch.object(sch, "sheet_pins", lambda path: pages[path]):
             with self.assertRaises(eprj.SourceError):
                 sch.project_pins(project)
+
+    def test_disjoint_pins_merge_across_sheets(self):
+        project = self._Stub([("S1", "p1", "a.esch2"), ("S1", "p2", "b.esch2")])
+        pages = {
+            "a.esch2": {"U1": {"pins": {"1": "VDD"}, "attrs": {}}},
+            "b.esch2": {"U1": {"pins": {"2": "GND"}, "attrs": {}}},
+        }
+        with mock.patch.object(sch, "sheet_pins", lambda path: pages[path]):
+            merged = sch.project_pins(project)
+        self.assertEqual({"1": "VDD", "2": "GND"}, merged["U1"]["pins"])
 
 
 if __name__ == "__main__":

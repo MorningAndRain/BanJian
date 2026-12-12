@@ -44,6 +44,27 @@ class KnownTypesTest(unittest.TestCase):
             self.assertTrue(name.replace("_", "").isalnum(), name)
 
 
+class EncodingTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="bj-utf8-")
+        self.path = os.path.join(self.tmp, "board.epcb2")
+        with open(self.path, "wb") as handle:
+            handle.write(b'{"type": "DOCHEAD", "ticket": 1}||'
+                         b'{"docType": "PCB", "x": "\xff"}\n')
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_invalid_utf8_fails_in_strict_mode(self):
+        with self.assertRaises(eprj.SourceError) as caught:
+            eprj.read_source(self.path)
+        self.assertIn("UTF-8", str(caught.exception))
+
+    def test_lenient_mode_tolerates_invalid_utf8(self):
+        records = eprj.read_source(self.path, strict=False)
+        self.assertEqual(1, len(records))
+
+
 class UnknownTypeTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="bj-types-")

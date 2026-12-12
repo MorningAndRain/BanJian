@@ -26,4 +26,5 @@ def write_text(path, text):
 
 
 def dump_json(payload, path, indent=2):
-    return write_text(path, json.dumps(payload, ensure_ascii=False, indent=indent) + "\n")
+    return write_text(path, json.dumps(
+        payload, ensure_ascii=False, indent=indent, sort_keys=True) + "\n")

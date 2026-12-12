@@ -10,6 +10,7 @@
 RULE_TITLES = {
     "IF001": "线序/成员漂移",
     "IF002": "上拉归属漂移",
+    "IF003": "上拉电源轨漂移",
 }
 
 
@@ -50,6 +51,27 @@ def _pullup_refs(ends, net, rails):
         if other in rails and other not in ground:
             refs.append(ref)
     return refs
+
+
+def _pin_nets(component):
+    return set(pin.get("net")
+               for pin in ((component or {}).get("pins") or {}).values()
+               if pin.get("net"))
+
+
+def _contract_pullup_rail(contract, ref, line):
+    nets = _pin_nets((contract.get("components") or {}).get(ref))
+    if line not in nets or len(nets) != 2:
+        return None
+    return sorted(nets - {line})[0]
+
+
+def _actual_pullup_rail(ends, ref, line, rails):
+    nets = ends.get(ref) or set()
+    if line not in nets or len(nets) != 2:
+        return None
+    other = sorted(nets - {line})[0]
+    return other if other in rails else None
 
 
 def check(contract, netlist, catalog=None):
@@ -118,6 +140,19 @@ def check(contract, netlist, catalog=None):
         for role in sorted(expected_pu):
             for ref in expected_pu[role]:
                 if ref in actual_pu.get(role, []):
+                    line = lines.get(role)
+                    if line:
+                        expected_rail = _contract_pullup_rail(contract, ref, line)
+                        actual_rail = _actual_pullup_rail(ends, ref, line, rails)
+                        if (expected_rail and actual_rail
+                                and expected_rail != actual_rail):
+                            pad = next((item for item in pads_by_net.get(line, [])
+                                        if item.ref == ref), None)
+                            findings.append(_finding(
+                                "IF003",
+                                "%s 的上拉电源从 %s 挪到了 %s"
+                                % (ref, expected_rail, actual_rail),
+                                pad, ref, None, expected_rail, actual_rail))
                     continue
                 moved_to = [other for other, net in sorted(lines.items())
                             if other != role and ref in _pullup_refs(ends, net, rails)]
