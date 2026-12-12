@@ -39,7 +39,7 @@ jobs:
 `MorningAndRain/BanJian@main` 是仓库根的 composite action，它只是把
 `python3 bj.py check <project> --contract <contract> --sarif <sarif>` 包了一层，
 额外参数用 `args:` 传（例如 `args: --only PWR,IF`）；`--only` 写规则号前缀，
-可用值为 `PWR`、`IF`、`GEO`、`INT`，写错了会直接以退出码 `2` 失败，不会静默不报。
+可用值为 `PWR`、`IF`、`GEO`、`INT`、`BOM`、`CONN`，写错了会直接以退出码 `2` 失败，不会静默不报。
 
 **锁版本**：本仓库自己的 `ci.yml` 把外部 action 按提交号固定，注释里记着对应的
 版本号；你接自己的流水线时同理，`@v4` 这种浮标签哪天被上游改动，构建就跟着变。
@@ -84,17 +84,23 @@ SARIF 里的文件路径是「工程目录相对当前目录」再加文件名�
         run: python bj.py diff contract-base.json contract.json
 ```
 
-只有**把约束改松**才退出 `1`，其余改动正常退出并逐条列出。变松指这五类：
+只有**把约束改松或把契约重基线**才退出 `1`，其余改动正常退出并逐条列出。重点包括：
 
 | 变化 | 例子 |
 | --- | --- |
 | 删电源轨 | `rails.GND` 整个没了 |
-| 删接口成员 | `interfaces.I2C.members.U3.3` 被删 |
+| 改电源轨语义 | `rails.VIN.voltage` 5 → 3.3 或 null；`rails.VIN.ground` false → true |
+| 删/改接口线序或成员 | `interfaces.I2C.members.U3.3` 被删，或从 SCL 改成 SDA |
 | 上拉有 → 无 | `pullups.SDA: ["R4"]` 变成 `[]` |
 | 容差变大 | `width_ratio` 0.9 → 0.7，`skew` 50 → 100 |
+| 改几何基线 | `geometry.nets.USB_DP.width` 6 → 3，或长度被改 |
 | 几何条目消失 | `geometry.nets.USB_DP` 或 `geometry.pairs.USB` 被删 |
+| 改物料值 | `components.U3.value` 被改（它是 catalog 的查找键之一） |
 
-紧容差、加约束、改引脚网络这些照常放行（但会打印出来，review 时看得见）。
+紧容差、加约束、新增条目这些照常放行（但会打印出来，review 时看得见）。
+
+契约还带 `ruleset`（规则语义版本）和 `sources`（参考板源文件哈希）。工具升级导致规则
+语义变化时会拒绝旧 `ruleset` 的契约（退出 `2`），这需要重新抽取并审阅，不是配置错误。
 
 ## 本地等价命令
 
@@ -106,17 +112,23 @@ python bj.py check  board-v2 --contract contract.json --sarif bj.sarif
 python bj.py diff   contract-base.json contract.json
 ```
 
-退出码：`check` 的 `0` / `1` / `2` 分别是通过 / 有违规 / 输入错误；`diff` 的 `1` 只代表
-「约束被改松」。
+退出码：`check` 的 `0` / `1` / `2` 分别是通过 / 有违规 / 输入错误；`diff` 的 `1` 代表
+「约束被改松或重基线」。
+
+`check` 默认 `--fail-on warning`：warning 和 error 都会让退出码变 `1`；`--fail-on error`
+只挡 error，`--fail-on note` 连 note 也挡。PWR003（去耦启发式）和 GEO003（差分对过孔/层
+漂移）目前标记为 warning，默认仍然会挡 CI。
 
 ## 本仓库自带的 CI
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) 有两个 job：
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) 有四个 job：
 
 - `demo`：`python bj.py demo` + `python -m unittest discover -s tests`；
-- `sarif`：三个案例各出一份 SARIF，分三次上传，`category` 分别是 `banjian-case-a/b/c`。
+- `compat`：Python 3.8/3.12 的 Linux 矩阵，外加 Windows/macOS 的 3.12；
+- `sarif`：三个案例各出一份 SARIF，分三次上传，`category` 分别是 `banjian-case-a/b/c`；
+- `action`：用本仓库根目录的 composite action 自测 `action.yml`，并断言 SARIF 文件生成。
 
-案例本来就是「有违规」的样本，所以那三步带 `continue-on-error: true`，看的是上传结果而不是退出码。
+案例本来就是「有违规」的样本，所以 `sarif` 和 `action` 里那几步带 `continue-on-error: true`，看的是上传/生成结果而不是退出码。
 
 ## 局限
 

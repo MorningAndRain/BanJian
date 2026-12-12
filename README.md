@@ -13,7 +13,7 @@
 
 硬件改版最常见的翻车不是布线，是**语义**：
 
-- 3V3 轨换了个物料，新料是 5V 耐压器件，DRC 全绿，上电烧；
+- 5V 轨换了个物料，新料只有 3.6V 耐压，DRC 全绿，上电烧；
 - I2C 的 SDA / SCL 上拉接反了——网表结构完全一致，结构检查必然通过，总线起不来；
 - 差分对一条线被绕长了 200 mil，线宽从 6 mil 塌到 5 mil——仍在 RULE 下限内，DRC 达标，信号完整性没了。
 
@@ -48,7 +48,7 @@ cd BanJian
 python bj.py --version        # bj 0.8.1
 ```
 
-没有 `pip install` 这一步，也没有虚拟环境要求。Windows、macOS、Linux 上一视同仁（CI 覆盖 Python 3.8 与 3.12）。
+没有 `pip install` 这一步，也没有虚拟环境要求。Windows、macOS、Linux 上一视同仁（CI 覆盖 Python 3.8/3.12 的 Linux 矩阵，以及 Windows/macOS 的 3.12）。
 
 ## 三条命令跑起来
 
@@ -88,7 +88,7 @@ python bj.py check tests/fixtures/case_a/revb \
 ERROR PWR001 U2.1（VDD）应接 3V3，实际接 VIN  [pcb\PCB1.epcb2:514]
 ERROR PWR002 U2（VDD）额定 3.6V，却挂在 VIN（5V）上  [pcb\PCB1.epcb2:514]
 ERROR PWR004 U2.2（EN）应接 MCU_EN，实际接 GND  [pcb\PCB1.epcb2:515]
-ERROR PWR003 电源轨 3V3 上没有对地电容（参考板有）  [pcb\PCB1.epcb2:497]
+WARNING PWR003 电源轨 3V3 上没有对地电容（参考板有）  [pcb\PCB1.epcb2:497]
 ---- 4 处违规：PWR001×1  PWR002×1  PWR003×1  PWR004×1
 ```
 
@@ -140,7 +140,7 @@ ERROR GEO002 差分对 USB 的两条线差 320 mil（参考板差 120 mil，容�
 
 ```bash
 python bj.py demo                                    # 三案例汇总，退出码 0
-python -m unittest discover -s tests                 # 91 个用例
+python -m unittest discover -s tests                 # 166 个用例
 ```
 
 `bj demo` 预期输出：
@@ -171,12 +171,20 @@ python -m unittest discover -s tests                 # 91 个用例
 ## 接进 GitHub Actions
 
 ```yaml
-- uses: MorningAndRain/BanJian@main
+- uses: MorningAndRain/BanJian@main   # 建议发布后锁到 tag 或 commit SHA
   with:
-    args: check tests/fixtures/case_a/revb
+    project: tests/fixtures/case_a/revb
+    contract: tests/fixtures/case_a/contract.json
+    catalog: tests/fixtures/case_a/parts.json   # 可选
+    sarif: bj.sarif
+
+- uses: github/codeql-action/upload-sarif@v4
+  if: always()
+  with:
+    sarif_file: bj.sarif
 ```
 
-Action 会跑 `bj check`、生成 SARIF 并上传，PR 上直接看到行内告警。完整用法（含权限、失败策略、只跑单族规则）见 [CI接入说明.md](CI接入说明.md)。
+Action 只负责跑 `bj check` 并生成 SARIF；上传是单独一步，这样失败策略和权限都由你的 workflow 决定。PR 上直接看到行内告警。完整用法（含权限、失败策略、只跑单族规则）见 [CI接入说明.md](CI接入说明.md)。
 
 ## 与官方工具的关系
 

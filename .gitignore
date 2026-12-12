@@ -4,3 +4,5 @@ __pycache__/
 .pytest_cache/
 temp/
 temp_rw/
+.vscode/
+*.sarif

@@ -13,7 +13,8 @@ SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 VERSION = "2.1.0"
 REPO = "https://github.com/MorningAndRain/BanJian"
 DOCS = {"PWR": "案例A-电源域.md", "IF": "案例B-接口.md",
-        "GEO": "案例C-几何.md", "INT": "项目说明.md"}
+        "GEO": "案例C-几何.md", "INT": "项目说明.md",
+        "BOM": "项目说明.md", "CONN": "项目说明.md"}
 LEVELS = ("none", "note", "warning", "error")
 MAX_TEXT = 400
 
@@ -111,4 +112,3 @@ def build(findings, version, base=""):
 
 def write(findings, path, version, base=""):
     return output.dump_json(build(findings, version, base), path)
-    return path

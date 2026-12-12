@@ -64,7 +64,7 @@ python bj.py check   tests/fixtures/case_a/revb \
 ERROR PWR001 U2.1（VDD）应接 3V3，实际接 VIN  [pcb\PCB1.epcb2:514]
 ERROR PWR002 U2（VDD）额定 3.6V，却挂在 VIN（5V）上  [pcb\PCB1.epcb2:514]
 ERROR PWR004 U2.2（EN）应接 MCU_EN，实际接 GND  [pcb\PCB1.epcb2:515]
-ERROR PWR003 电源轨 3V3 上没有对地电容（参考板有）  [pcb\PCB1.epcb2:497]
+WARNING PWR003 电源轨 3V3 上没有对地电容（参考板有）  [pcb\PCB1.epcb2:497]
 ---- 4 处违规：PWR001×1  PWR002×1  PWR003×1  PWR004×1
 ```
 
@@ -77,7 +77,7 @@ ERROR PWR003 电源轨 3V3 上没有对地电容（参考板有）  [pcb\PCB1.ep
 |---|---|---|
 | `PWR001` 电源脚挂错轨 | 契约里某个电源脚接的轨，改版后换了 | `U2.1` 3V3 → VIN |
 | `PWR002` 电压域超限 | 电源脚所在轨电压 > 器件额定 `maxV` | `U2` 3.6V 挂在 5V |
-| `PWR003` 轨去耦缺失 | 电源轨上没有任何对地的电容 | `3V3` 只剩 C2，而 C2 已被挪走 |
+| `PWR003` 轨去耦缺失（warning） | 电源轨上没有任何对地的电容 | `3V3` 只剩 C2，而 C2 已被挪走 |
 | `PWR004` 使能脚连接漂移 | EN/RST 这类脚不再是契约里的那个网络 | `U2.2` MCU_EN → GND |
 
 ## 契约从哪来

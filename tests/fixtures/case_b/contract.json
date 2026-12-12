@@ -1,187 +1,239 @@
 {
-  "version": 3,
   "board": "PCB1",
-  "rails": {
-    "GND": {
-      "voltage": null,
-      "ground": true
-    },
-    "3V3": {
-      "voltage": 3.3,
-      "ground": false
-    }
-  },
   "components": {
     "C1": {
-      "value": "",
       "pins": {
         "1": {
-          "net": "3V3",
-          "name": "1"
+          "name": "1",
+          "net": "3V3"
         },
         "2": {
-          "net": "GND",
-          "name": "2"
+          "name": "2",
+          "net": "GND"
         }
-      }
+      },
+      "value": ""
     },
     "C2": {
-      "value": "",
       "pins": {
         "1": {
-          "net": "3V3",
-          "name": "1"
+          "name": "1",
+          "net": "3V3"
         },
         "2": {
-          "net": "GND",
-          "name": "2"
+          "name": "2",
+          "net": "GND"
         }
-      }
+      },
+      "value": ""
     },
     "J1": {
-      "value": "",
       "pins": {
         "1": {
-          "net": "3V3",
-          "name": "3V3"
+          "name": "3V3",
+          "net": "3V3"
         },
         "2": {
-          "net": "GND",
-          "name": "GND"
+          "name": "GND",
+          "net": "GND"
         }
-      }
+      },
+      "value": ""
     },
     "J2": {
-      "value": "",
       "pins": {
         "1": {
-          "net": "IRQ",
-          "name": "IRQ"
+          "name": "IRQ",
+          "net": "IRQ"
         },
         "2": {
-          "net": "GND",
-          "name": "GND"
+          "name": "GND",
+          "net": "GND"
         }
-      }
+      },
+      "value": ""
     },
     "R3": {
-      "value": "",
       "pins": {
         "1": {
-          "net": "3V3",
-          "name": "1"
+          "name": "1",
+          "net": "3V3"
         },
         "2": {
-          "net": "I2C_SCL",
-          "name": "2"
+          "name": "2",
+          "net": "I2C_SCL"
         }
-      }
+      },
+      "value": ""
     },
     "R4": {
-      "value": "",
       "pins": {
         "1": {
-          "net": "3V3",
-          "name": "1"
+          "name": "1",
+          "net": "3V3"
         },
         "2": {
-          "net": "I2C_SDA",
-          "name": "2"
+          "name": "2",
+          "net": "I2C_SDA"
         }
-      }
+      },
+      "value": ""
     },
     "R5": {
-      "value": "",
       "pins": {
         "1": {
-          "net": "3V3",
-          "name": "1"
+          "name": "1",
+          "net": "3V3"
         },
         "2": {
-          "net": "IRQ",
-          "name": "2"
+          "name": "2",
+          "net": "IRQ"
         }
-      }
+      },
+      "value": ""
     },
     "U1": {
-      "value": "",
       "pins": {
         "1": {
-          "net": "3V3",
-          "name": "VDD"
+          "name": "VDD",
+          "net": "3V3"
         },
         "2": {
-          "net": "GND",
-          "name": "GND"
+          "name": "GND",
+          "net": "GND"
         },
         "3": {
-          "net": "I2C_SCL",
-          "name": "SCL"
+          "name": "SCL",
+          "net": "I2C_SCL"
         },
         "4": {
-          "net": "I2C_SDA",
-          "name": "SDA"
+          "name": "SDA",
+          "net": "I2C_SDA"
         },
         "5": {
-          "net": "IRQ",
-          "name": "IRQ"
+          "name": "IRQ",
+          "net": "IRQ"
         }
-      }
+      },
+      "value": ""
     },
     "U3": {
-      "value": "",
       "pins": {
         "1": {
-          "net": "3V3",
-          "name": "VDD"
+          "name": "VDD",
+          "net": "3V3"
         },
         "2": {
-          "net": "GND",
-          "name": "ADDR"
+          "name": "ADDR",
+          "net": "GND"
         },
         "3": {
-          "net": "I2C_SCL",
-          "name": "SCL"
+          "name": "SCL",
+          "net": "I2C_SCL"
         },
         "4": {
-          "net": "I2C_SDA",
-          "name": "SDA"
+          "name": "SDA",
+          "net": "I2C_SDA"
         },
         "5": {
-          "net": "GND",
-          "name": "GND"
+          "name": "GND",
+          "net": "GND"
         }
-      }
+      },
+      "value": ""
     },
     "U4": {
-      "value": "",
       "pins": {
         "1": {
-          "net": "3V3",
-          "name": "VDD"
+          "name": "VDD",
+          "net": "3V3"
         },
         "2": {
-          "net": "GND",
-          "name": "WP"
+          "name": "WP",
+          "net": "GND"
         },
         "3": {
-          "net": "I2C_SCL",
-          "name": "SCL"
+          "name": "SCL",
+          "net": "I2C_SCL"
         },
         "4": {
-          "net": "I2C_SDA",
-          "name": "SDA"
+          "name": "SDA",
+          "net": "I2C_SDA"
         },
         "5": {
-          "net": "GND",
-          "name": "GND"
+          "name": "GND",
+          "net": "GND"
         }
+      },
+      "value": ""
+    }
+  },
+  "connectors": {
+    "J1": {
+      "1": "3V3",
+      "2": "GND"
+    },
+    "J2": {
+      "1": "IRQ",
+      "2": "GND"
+    }
+  },
+  "geometry": {
+    "nets": {
+      "3V3": {
+        "layers": [
+          1,
+          2
+        ],
+        "length": 3710.0,
+        "vias": 18,
+        "width": 10
+      },
+      "GND": {
+        "layers": [
+          1,
+          2
+        ],
+        "length": 4750.0,
+        "vias": 18,
+        "width": 10
+      },
+      "I2C_SCL": {
+        "layers": [
+          1,
+          2
+        ],
+        "length": 1850.0,
+        "vias": 8,
+        "width": 10
+      },
+      "I2C_SDA": {
+        "layers": [
+          1,
+          2
+        ],
+        "length": 1830.0,
+        "vias": 8,
+        "width": 10
+      },
+      "IRQ": {
+        "layers": [
+          1,
+          2
+        ],
+        "length": 2880.0,
+        "vias": 6,
+        "width": 10
       }
+    },
+    "pairs": {},
+    "tolerances": {
+      "skew": 50.0,
+      "width_ratio": 0.9
     }
   },
   "interfaces": {
     "I2C": {
-      "type": "i2c",
       "lines": {
         "SCL": "I2C_SCL",
         "SDA": "I2C_SDA"
@@ -213,36 +265,36 @@
         "SDA": [
           "R4"
         ]
-      }
+      },
+      "type": "i2c"
     }
   },
-  "geometry": {
-    "tolerances": {
-      "width_ratio": 0.9,
-      "skew": 50.0
+  "rails": {
+    "3V3": {
+      "ground": false,
+      "voltage": 3.3
     },
-    "nets": {
-      "3V3": {
-        "width": 10,
-        "length": 3710.0
-      },
-      "GND": {
-        "width": 10,
-        "length": 4750.0
-      },
-      "I2C_SCL": {
-        "width": 10,
-        "length": 1850.0
-      },
-      "I2C_SDA": {
-        "width": 10,
-        "length": 1830.0
-      },
-      "IRQ": {
-        "width": 10,
-        "length": 2880.0
-      }
+    "GND": {
+      "ground": true,
+      "voltage": null
+    }
+  },
+  "ruleset": 1,
+  "sources": [
+    {
+      "path": "case-b-reference.eprj3",
+      "sha256": "6205959109b4be143a7ebe949ff4149065d71349b176be01e2052c4e1b9c7af9"
     },
-    "pairs": {}
-  }
+    {
+      "path": "pcb/PCB1.epcb2",
+      "sha256": "5f79e0176c8f4371d4e5a338d8af28d4e7bd0f6418c07dcdb3b9c6c4dac90148"
+    },
+    {
+      "path": "sch/Schematic1/P1.esch2",
+      "sha256": "b893868f0e7d242307dbb2d4ce50bd3a9a344b2a8d9dfbfb392b328f154e9457"
+    }
+  ],
+  "tool_version": "0.8.1",
+  "units": "mil",
+  "version": 3
 }

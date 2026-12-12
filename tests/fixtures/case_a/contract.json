@@ -1,187 +1,240 @@
 {
-  "version": 3,
   "board": "PCB1",
-  "rails": {
-    "VIN": {
-      "voltage": null,
-      "ground": false
-    },
-    "GND": {
-      "voltage": null,
-      "ground": true
-    },
-    "3V3": {
-      "voltage": 3.3,
-      "ground": false
-    }
-  },
   "components": {
     "C1": {
-      "value": "",
       "pins": {
         "1": {
-          "net": "VIN",
-          "name": "1"
+          "name": "1",
+          "net": "VIN"
         },
         "2": {
-          "net": "GND",
-          "name": "2"
+          "name": "2",
+          "net": "GND"
         }
-      }
+      },
+      "value": ""
     },
     "C2": {
-      "value": "",
       "pins": {
         "1": {
-          "net": "3V3",
-          "name": "1"
+          "name": "1",
+          "net": "3V3"
         },
         "2": {
-          "net": "GND",
-          "name": "2"
+          "name": "2",
+          "net": "GND"
         }
-      }
+      },
+      "value": ""
     },
     "C3": {
-      "value": "",
       "pins": {
         "1": {
-          "net": "BYP",
-          "name": "1"
+          "name": "1",
+          "net": "BYP"
         },
         "2": {
-          "net": "GND",
-          "name": "2"
+          "name": "2",
+          "net": "GND"
         }
-      }
+      },
+      "value": ""
     },
     "D1": {
-      "value": "",
       "pins": {
         "1": {
-          "net": "LED_A",
-          "name": "A"
+          "name": "A",
+          "net": "LED_A"
         },
         "2": {
-          "net": "GND",
-          "name": "K"
+          "name": "K",
+          "net": "GND"
         }
-      }
+      },
+      "value": ""
     },
     "J1": {
-      "value": "",
       "pins": {
         "1": {
-          "net": "VIN",
-          "name": "VIN"
+          "name": "VIN",
+          "net": "VIN"
         },
         "2": {
-          "net": "GND",
-          "name": "GND"
+          "name": "GND",
+          "net": "GND"
         }
-      }
+      },
+      "value": ""
     },
     "R1": {
-      "value": "",
       "pins": {
         "1": {
-          "net": "3V3",
-          "name": "1"
+          "name": "1",
+          "net": "3V3"
         },
         "2": {
-          "net": "MCU_EN",
-          "name": "2"
+          "name": "2",
+          "net": "MCU_EN"
         }
-      }
+      },
+      "value": ""
     },
     "R2": {
-      "value": "",
       "pins": {
         "1": {
-          "net": "3V3",
-          "name": "1"
+          "name": "1",
+          "net": "3V3"
         },
         "2": {
-          "net": "LED_A",
-          "name": "2"
+          "name": "2",
+          "net": "LED_A"
         }
-      }
+      },
+      "value": ""
     },
     "U1": {
-      "value": "",
       "pins": {
         "1": {
-          "net": "VIN",
-          "name": "VIN"
+          "name": "VIN",
+          "net": "VIN"
         },
         "2": {
-          "net": "GND",
-          "name": "GND"
+          "name": "GND",
+          "net": "GND"
         },
         "3": {
-          "net": "VIN",
-          "name": "EN"
+          "name": "EN",
+          "net": "VIN"
         },
         "4": {
-          "net": "BYP",
-          "name": "BYP"
+          "name": "BYP",
+          "net": "BYP"
         },
         "5": {
-          "net": "3V3",
-          "name": "VOUT"
+          "name": "VOUT",
+          "net": "3V3"
         }
-      }
+      },
+      "value": ""
     },
     "U2": {
-      "value": "",
       "pins": {
         "1": {
-          "net": "3V3",
-          "name": "VDD"
+          "name": "VDD",
+          "net": "3V3"
         },
         "2": {
-          "net": "MCU_EN",
-          "name": "EN"
+          "name": "EN",
+          "net": "MCU_EN"
         },
         "3": {
-          "net": "GND",
-          "name": "GND"
+          "name": "GND",
+          "net": "GND"
         }
+      },
+      "value": ""
+    }
+  },
+  "connectors": {
+    "J1": {
+      "1": "VIN",
+      "2": "GND"
+    }
+  },
+  "geometry": {
+    "nets": {
+      "3V3": {
+        "layers": [
+          1,
+          2
+        ],
+        "length": 1328.0,
+        "vias": 10,
+        "width": 10
+      },
+      "BYP": {
+        "layers": [
+          1,
+          2
+        ],
+        "length": 424.6,
+        "vias": 4,
+        "width": 10
+      },
+      "GND": {
+        "layers": [
+          1,
+          2
+        ],
+        "length": 2122.6,
+        "vias": 14,
+        "width": 10
+      },
+      "LED_A": {
+        "layers": [
+          1,
+          2
+        ],
+        "length": 490.0,
+        "vias": 4,
+        "width": 10
+      },
+      "MCU_EN": {
+        "layers": [
+          1,
+          2
+        ],
+        "length": 500.0,
+        "vias": 4,
+        "width": 10
+      },
+      "VIN": {
+        "layers": [
+          1,
+          2
+        ],
+        "length": 577.2,
+        "vias": 8,
+        "width": 10
       }
+    },
+    "pairs": {},
+    "tolerances": {
+      "skew": 50.0,
+      "width_ratio": 0.9
     }
   },
   "interfaces": {},
-  "geometry": {
-    "tolerances": {
-      "width_ratio": 0.9,
-      "skew": 50.0
+  "rails": {
+    "3V3": {
+      "ground": false,
+      "voltage": 3.3
     },
-    "nets": {
-      "3V3": {
-        "width": 10,
-        "length": 1328.0
-      },
-      "BYP": {
-        "width": 10,
-        "length": 424.6
-      },
-      "GND": {
-        "width": 10,
-        "length": 2122.6
-      },
-      "LED_A": {
-        "width": 10,
-        "length": 490.0
-      },
-      "MCU_EN": {
-        "width": 10,
-        "length": 500.0
-      },
-      "VIN": {
-        "width": 10,
-        "length": 577.2
-      }
+    "GND": {
+      "ground": true,
+      "voltage": null
     },
-    "pairs": {}
-  }
+    "VIN": {
+      "ground": false,
+      "voltage": null
+    }
+  },
+  "ruleset": 1,
+  "sources": [
+    {
+      "path": "case-a-reference.eprj3",
+      "sha256": "941be87cfe0506cca72a4d7de3469ecd392568cd6c4a7ddbb458b2eb2179f144"
+    },
+    {
+      "path": "pcb/PCB1.epcb2",
+      "sha256": "8fdf3ab15a0ec57dda4805a006258e57350bbf5518cf9331ff84149d69bbdacf"
+    },
+    {
+      "path": "sch/Schematic1/P1.esch2",
+      "sha256": "55b0cd047d7fafe0b078c14a76c58f349852e7f64b60858f1a9a70514d96ba17"
+    }
+  ],
+  "tool_version": "0.8.1",
+  "units": "mil",
+  "version": 3
 }

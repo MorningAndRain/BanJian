@@ -120,6 +120,17 @@ class DegenerateBoardTest(unittest.TestCase):
         with open(path, "r", encoding="utf-8") as handle:
             self.assertNotIn("nan", handle.read().lower())
 
+    def test_many_nets_legend_fits_inside_svg(self):
+        from banjian import render
+        tracks = [{"net": "NET_%02d" % index, "x1": 0, "y1": 0,
+                   "x2": 10, "y2": 10, "width": 6} for index in range(40)]
+        path = render.write_svg([self._panel(tracks=tracks)], [[]], self.out)
+        root = ET.parse(path).getroot()
+        height = float(root.get("height"))
+        for node in root.iter():
+            if node.tag.endswith("text") and node.get("y"):
+                self.assertLessEqual(float(node.get("y")), height)
+
 
 if __name__ == "__main__":
     unittest.main()

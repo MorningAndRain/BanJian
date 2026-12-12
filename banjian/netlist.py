@@ -147,3 +147,28 @@ def pcb_netlist(path, pcb_name=None, root=None):
 def project_netlist(project):
     """整个工程每块板的网表。"""
     return [pcb_netlist(path, name, project.root) for name, path in project.pcbs]
+
+
+def net_metadata(path):
+    """PCB 里 ``NET`` 记录的原生元数据：差分对名与正负端。
+
+    有些板子的差分线叫 ``D+`` / ``D-``，光靠网名正则认不出来；
+    ``NET`` 记录里的 ``differentialName`` / ``isPositiveNet`` 才是权威来源。
+    """
+    records = eprj.read_source(path)
+    document = pcb_document(records)
+    if document is None:
+        return {}
+    table = {}
+    for record in eprj.live_records(document.records):
+        if record.type != "NET" or not record.body:
+            continue
+        parsed = keyed_id(record.id)
+        if not parsed or parsed[0] != "NET" or len(parsed) < 2:
+            continue
+        name = parsed[1]
+        table[name] = {
+            "differential": record.body.get("differentialName") or "",
+            "positive": record.body.get("isPositiveNet"),
+        }
+    return table

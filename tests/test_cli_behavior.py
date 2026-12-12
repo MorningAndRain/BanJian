@@ -80,12 +80,192 @@ class ExitCodeTest(unittest.TestCase):
         self.assertEqual(cli.EXIT_OK, code)
         self.assertIn("契约检查通过", out)
 
+    def test_warning_blocks_by_default(self):
+        warning = {"rule": "PWR003", "severity": "warning", "message": "x"}
+        with mock.patch.object(cli.rules, "run", return_value=[warning]):
+            code, out, _ = _call(["check", os.path.join(CASE_A, "reference"),
+                                  "--contract", os.path.join(CASE_A, "contract.json")])
+        self.assertEqual(cli.EXIT_PROBLEM, code)
+        self.assertIn("WARNING", out)
+
+    def test_fail_on_error_ignores_warning(self):
+        warning = {"rule": "PWR003", "severity": "warning", "message": "x"}
+        with mock.patch.object(cli.rules, "run", return_value=[warning]):
+            code, out, _ = _call(["check", os.path.join(CASE_A, "reference"),
+                                  "--contract", os.path.join(CASE_A, "contract.json"),
+                                  "--fail-on", "error"])
+        self.assertEqual(cli.EXIT_OK, code)
+        self.assertIn("未达到", out)
+
+    def test_only_power_does_not_parse_copper(self):
+        with mock.patch.object(cli.geometry, "read_copper",
+                               side_effect=AssertionError("copper should not be parsed")):
+            code, _, _ = _call(["check", os.path.join(CASE_A, "reference"),
+                                "--contract", os.path.join(CASE_A, "contract.json"),
+                                "--only", "PWR"])
+        self.assertEqual(cli.EXIT_OK, code)
+
+    def test_empty_only_stays_quiet(self):
+        code, _, _ = _call(["check", os.path.join(CASE_A, "revb"),
+                            "--contract", os.path.join(CASE_A, "contract.json"),
+                            "--only", ","])
+        self.assertEqual(cli.EXIT_OK, code)
+
     def test_unexpected_failure_is_internal(self):
         with mock.patch.object(contract, "load", side_effect=KeyError("components")):
             code, _, err = _call(["check", os.path.join(CASE_A, "revb"),
                                   "--contract", os.path.join(CASE_A, "contract.json")])
         self.assertEqual(cli.EXIT_INTERNAL, code)
         self.assertIn("板鉴内部错误", err)
+
+    def test_extract_without_schematic_is_usage(self):
+        tmp = tempfile.mkdtemp(prefix="bj-cli-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        root = os.path.join(tmp, "board")
+        shutil.copytree(os.path.join(CASE_A, "reference"), root)
+        shutil.rmtree(os.path.join(root, "sch"))
+        code, _, err = _call(["extract", root])
+        self.assertEqual(cli.EXIT_USAGE, code)
+        self.assertIn("原理图", err)
+
+    def _multi_pcb_project(self):
+        tmp = tempfile.mkdtemp(prefix="bj-multi-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        root = os.path.join(tmp, "board")
+        shutil.copytree(os.path.join(CASE_A, "reference"), root)
+        shutil.copyfile(os.path.join(root, "pcb", "PCB1.epcb2"),
+                        os.path.join(root, "pcb", "PCB2.epcb2"))
+        return root
+
+    def test_extract_multiple_pcbs_requires_pcb_choice(self):
+        root = self._multi_pcb_project()
+        code, _, err = _call(["extract", root])
+        self.assertEqual(cli.EXIT_USAGE, code)
+        self.assertIn("--pcb", err)
+
+    def test_extract_can_choose_pcb_by_name(self):
+        root = self._multi_pcb_project()
+        out = os.path.join(os.path.dirname(root), "contract.json")
+        code, _, _ = _call(["extract", root, "--pcb", "PCB1", "-o", out])
+        self.assertEqual(cli.EXIT_OK, code)
+        with io.open(out, encoding="utf-8") as handle:
+            self.assertEqual("PCB1", json.load(handle)["board"])
+
+    def test_check_uses_contract_board_and_ignores_corrupt_other_pcb(self):
+        root = self._multi_pcb_project()
+        corrupt = os.path.join(root, "pcb", "PCB2.epcb2")
+        with open(corrupt, "wb") as handle:
+            handle.write(b"not a valid board\n")
+        code, _, err = _call(["check", root,
+                              "--contract", os.path.join(CASE_A, "contract.json")])
+        self.assertEqual(cli.EXIT_OK, code, err)
+
+    def test_check_rejects_mismatched_pcb(self):
+        root = self._multi_pcb_project()
+        code, _, err = _call(["check", root,
+                              "--contract", os.path.join(CASE_A, "contract.json"),
+                              "--pcb", "PCB2"])
+        self.assertEqual(cli.EXIT_USAGE, code)
+        self.assertIn("契约", err)
+
+    def test_catalog_must_be_json_object(self):
+        handle = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+        try:
+            handle.write("[1]")
+        finally:
+            handle.close()
+        self.addCleanup(os.unlink, handle.name)
+        code, _, err = _call(["check", os.path.join(CASE_A, "reference"),
+                              "--contract", os.path.join(CASE_A, "contract.json"),
+                              "--catalog", handle.name])
+        self.assertEqual(cli.EXIT_USAGE, code)
+        self.assertIn("读取器件表失败", err)
+
+    def test_catalog_nonfinite_voltage_is_usage(self):
+        handle = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+        try:
+            handle.write('{"rails": {"VIN": NaN}}')
+        finally:
+            handle.close()
+        self.addCleanup(os.unlink, handle.name)
+        code, _, err = _call(["check", os.path.join(CASE_A, "reference"),
+                              "--contract", os.path.join(CASE_A, "contract.json"),
+                              "--catalog", handle.name])
+        self.assertEqual(cli.EXIT_USAGE, code)
+        self.assertIn("读取器件表失败", err)
+
+    def test_catalog_string_voltage_is_usage(self):
+        handle = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+        try:
+            handle.write('{"rails": {"VIN": "5V"}}')
+        finally:
+            handle.close()
+        self.addCleanup(os.unlink, handle.name)
+        code, _, err = _call(["check", os.path.join(CASE_A, "reference"),
+                              "--contract", os.path.join(CASE_A, "contract.json"),
+                              "--catalog", handle.name])
+        self.assertEqual(cli.EXIT_USAGE, code)
+        self.assertIn("读取器件表失败", err)
+
+    def test_catalog_string_maxv_is_usage(self):
+        handle = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+        try:
+            handle.write('{"parts": {"U2": {"maxV": "3.6V"}}}')
+        finally:
+            handle.close()
+        self.addCleanup(os.unlink, handle.name)
+        code, _, err = _call(["check", os.path.join(CASE_A, "reference"),
+                              "--contract", os.path.join(CASE_A, "contract.json"),
+                              "--catalog", handle.name])
+        self.assertEqual(cli.EXIT_USAGE, code)
+        self.assertIn("读取器件表失败", err)
+
+    def test_catalog_derating_out_of_range_is_usage(self):
+        handle = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+        try:
+            handle.write('{"derating": 1.5}')
+        finally:
+            handle.close()
+        self.addCleanup(os.unlink, handle.name)
+        code, _, err = _call(["check", os.path.join(CASE_A, "reference"),
+                              "--contract", os.path.join(CASE_A, "contract.json"),
+                              "--catalog", handle.name])
+        self.assertEqual(cli.EXIT_USAGE, code)
+        self.assertIn("读取器件表失败", err)
+
+    def test_check_compares_material_values_from_schematic(self):
+        with io.open(os.path.join(CASE_A, "contract.json"), encoding="utf-8") as handle:
+            data = json.load(handle)
+        data["components"]["U2"]["value"] = "OLD_PART"
+        tmp = tempfile.mkdtemp(prefix="bj-bom-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        path = os.path.join(tmp, "contract.json")
+        with io.open(path, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, ensure_ascii=False)
+        schematic = {"U2": {"pins": {}, "attrs": {"Value": "NEW_PART"}}}
+        with mock.patch.object(cli.sch, "project_pins", return_value=schematic):
+            code, out, _ = _call(["check", os.path.join(CASE_A, "reference"),
+                                  "--contract", path])
+        self.assertEqual(cli.EXIT_PROBLEM, code)
+        self.assertIn("BOM001", out)
+        self.assertIn("OLD_PART", out)
+        self.assertIn("NEW_PART", out)
+
+    def test_check_without_schematic_reports_bom_unverifiable(self):
+        with io.open(os.path.join(CASE_A, "contract.json"), encoding="utf-8") as handle:
+            data = json.load(handle)
+        data["components"]["U2"]["value"] = "OLD_PART"
+        tmp = tempfile.mkdtemp(prefix="bj-bom-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        path = os.path.join(tmp, "contract.json")
+        with io.open(path, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, ensure_ascii=False)
+        root = os.path.join(tmp, "board")
+        shutil.copytree(os.path.join(CASE_A, "reference"), root)
+        shutil.rmtree(os.path.join(root, "sch"))
+        code, out, _ = _call(["check", root, "--contract", path])
+        self.assertEqual(cli.EXIT_PROBLEM, code)
+        self.assertIn("BOM002", out)
 
 
 class AtomicWriteTest(unittest.TestCase):
@@ -113,6 +293,13 @@ class AtomicWriteTest(unittest.TestCase):
             text = handle.read()
         self.assertTrue(text.endswith("\n"))
         self.assertEqual({"version": contract.VERSION}, json.loads(text))
+
+    def test_dump_json_sorts_keys(self):
+        path = os.path.join(self.tmp, "sorted.json")
+        output.dump_json({"b": 1, "a": 2}, path)
+        with io.open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertLess(text.index('"a"'), text.index('"b"'))
 
 
 if __name__ == "__main__":

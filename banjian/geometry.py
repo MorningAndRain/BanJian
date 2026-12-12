@@ -13,6 +13,7 @@ from . import eprj
 
 TRACK = "LINE"
 VIA = "VIA"
+UNSUPPORTED = ("POLY", "ARC", "POUR", "FILL")
 
 
 class Segment(object):
@@ -48,9 +49,12 @@ class Via(object):
 
 
 class Copper(object):
-    def __init__(self, segments, vias):
+    def __init__(self, segments, vias, unsupported=None):
         self.segments = segments
         self.vias = vias
+        # 带网络名的 POLY/ARC/POUR/FILL：当前几何统计不解析，必须显式记下来，
+        # 否则线宽/长度会静默少算。
+        self.unsupported = unsupported or {}
 
     def by_net(self):
         groups = {}
@@ -78,6 +82,13 @@ class Copper(object):
                                        "layers": [], "vias": 0,
                                        "file": via.file, "line": via.line})
             stats[via.net]["vias"] += 1
+        for net, count in self.unsupported.items():
+            stats.setdefault(net, {"width": None, "length": 0.0, "segments": 0,
+                                   "layers": [], "vias": 0,
+                                   "file": None, "line": None})
+            stats[net]["unsupported"] = count
+        for net in stats:
+            stats[net].setdefault("unsupported", 0)
         return stats
 
 
@@ -89,7 +100,7 @@ def _record_type(record):
 
 def read_copper(path, root=None):
     display = os.path.relpath(path, root) if root else os.path.basename(path)
-    segments, vias = [], []
+    segments, vias, unsupported = [], [], {}
     for record in eprj.live_records(eprj.read_source(path)):
         kind = _record_type(record)
         body = record.body or {}
@@ -105,4 +116,8 @@ def read_copper(path, root=None):
             vias.append(Via(net, body.get("centerX"), body.get("centerY"),
                             body.get("viaDiameter"), body.get("holeDiameter"),
                             display, record.lineno))
-    return Copper(segments, vias)
+        elif kind in UNSUPPORTED:
+            if kind == "POLY" and body.get("polyType") == "BOARD_OUTLINE":
+                continue
+            unsupported[net] = unsupported.get(net, 0) + 1
+    return Copper(segments, vias, unsupported)

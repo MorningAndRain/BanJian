@@ -83,17 +83,23 @@ python bj.py render tests/fixtures/case_c/reference tests/fixtures/case_c/revb \
 图由标准库拼字符串生成，不引第三方渲染器：SVG 是纯文本，可以进 git、能在 GitHub
 页面上直接显示，改版后 `git diff` 也能看出哪几段铜箔动了。
 
-## 两条规则
+## 四条规则
 
 | 规则 | 查什么 | 判定方式 |
 |---|---|---|
 | `GEO001` 线宽塌陷 | 契约里某个网络的最小线宽 | 改版后 < 参考板线宽 × `width_ratio`（默认 0.9）即违规 |
 | `GEO002` 差分对不等长 | 同一对差分线的长度差 | 改版长度差 − 参考板长度差 > `skew`（默认 50 mil）即违规 |
+| `GEO003` 差分对过孔/层漂移（warning） | 差分对每根线的过孔数与走线层 | 过孔比参考板多，或层集合变了即违规 |
+| `GEO004` 差分对含未统计铜箔 | 差分对是否用了 POLY/ARC/POUR/FILL | 当前统计只支持 LINE/VIA，出现其它带网铜箔即告警 |
 
 `GEO001` 拿的是**每网最窄一段**的线宽：一根网里混着 10mil 干线和 6mil 的差分段，
 契约记 6mil，改版把细的那段再压到 5mil 就会被抓到，而不是被平均数糊过去。
 `GEO002` 比的是「相对参考板恶化了多少」，不是绝对相等——参考板自己就有 120mil
 失配（两条干线不在同一 y），改版只要没把这个差距拉大就不会报。
+`GEO003` 只查差分对：3V3/GND 这类大网重新布线时过孔数会自然变化，查了会误报。
+`GEO004` 也是差分对专用：如果差分线用 `POLY`/`ARC`/`POUR`/`FILL` 承载，板鉴的量长
+只认 `LINE`/`VIA`，此时不会给一个偏小的假长度，而是直接告警；参考板抽契约时遇到这种
+情况会直接失败，要求先改成可量测的走线。
 
 ## 契约从哪来
 
@@ -103,13 +109,13 @@ python bj.py render tests/fixtures/case_c/reference tests/fixtures/case_c/revb \
 "geometry": {
   "tolerances": { "width_ratio": 0.9, "skew": 50.0 },
   "nets": {
-    "3V3":    { "width": 10, "length": 3710.0 },
-    "GND":    { "width": 10, "length": 4750.0 },
-    "I2C_SCL":{ "width": 10, "length": 1850.0 },
-    "I2C_SDA":{ "width": 10, "length": 1830.0 },
-    "IRQ":    { "width": 10, "length": 2880.0 },
-    "USB_DP": { "width": 6,  "length": 1400.0 },
-    "USB_DN": { "width": 6,  "length": 1520.0 }
+    "3V3":    { "width": 10, "length": 3710.0, "vias": 18, "layers": [1, 2] },
+    "GND":    { "width": 10, "length": 4750.0, "vias": 18, "layers": [1, 2] },
+    "I2C_SCL":{ "width": 10, "length": 1850.0, "vias": 8,  "layers": [1, 2] },
+    "I2C_SDA":{ "width": 10, "length": 1830.0, "vias": 8,  "layers": [1, 2] },
+    "IRQ":    { "width": 10, "length": 2880.0, "vias": 6,  "layers": [1, 2] },
+    "USB_DP": { "width": 6,  "length": 1400.0, "vias": 4,  "layers": [1, 2] },
+    "USB_DN": { "width": 6,  "length": 1520.0, "vias": 4,  "layers": [1, 2] }
   },
   "pairs": { "USB": { "P": "USB_DP", "N": "USB_DN" } }
 }

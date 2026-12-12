@@ -6,7 +6,9 @@
 
 import json
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -25,6 +27,34 @@ def normalise(board):
         "pads": sorted("%s.%s=%s" % (p.ref, p.num, p.net) for p in board.pads),
         "nets": dict((name, sorted(p.key for p in pads)) for name, pads in board.nodes.items()),
     }
+
+
+class NetMetadataTest(unittest.TestCase):
+    def test_reads_differential_metadata(self):
+        tmp = tempfile.mkdtemp(prefix="bj-meta-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        path = os.path.join(tmp, "board.epcb2")
+
+        def line(head, body):
+            return (json.dumps(head, separators=(",", ":")) + "||"
+                    + json.dumps(body, separators=(",", ":")) + "|")
+
+        lines = [
+            line({"type": "DOCHEAD", "ticket": 1}, {"docType": "PCB"}),
+            line({"type": "NET", "ticket": 1,
+                  "id": json.dumps(["NET", "D_PLUS"], separators=(",", ":"))},
+                 {"differentialName": "USB", "isPositiveNet": True}),
+            line({"type": "NET", "ticket": 2,
+                  "id": json.dumps(["NET", "D_MINUS"], separators=(",", ":"))},
+                 {"differentialName": "USB", "isPositiveNet": False}),
+        ]
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("\n".join(lines) + "\n")
+        table = netlist.net_metadata(path)
+        self.assertEqual(
+            {"D_PLUS": {"differential": "USB", "positive": True},
+             "D_MINUS": {"differential": "USB", "positive": False}},
+            table)
 
 
 class NetlistParityTest(unittest.TestCase):

@@ -45,8 +45,10 @@ runs:
       run: |
         extra=()
         if [ -n "$BJ_CATALOG" ]; then extra+=(--catalog "$BJ_CATALOG"); fi
-        # shellcheck disable=SC2206
-        if [ -n "$BJ_ARGS" ]; then extra+=($BJ_ARGS); fi
+        if [ -n "$BJ_ARGS" ]; then
+          read -r -a extra_args <<< "$BJ_ARGS"
+          extra+=("${extra_args[@]}")
+        fi
         py="$BJ_PYTHON"
         if [ -z "$py" ]; then
           if command -v python3 >/dev/null 2>&1; then py=python3; else py=python; fi

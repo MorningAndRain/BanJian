@@ -87,6 +87,24 @@ def _device_uuid(component):
         return None
 
 
+def _merge_component(result, ref, entry, path, lineno):
+    """同一张图页里同一位号可能有多单元/多次放置，合并而不是后者覆盖前者。"""
+    current = result.get(ref)
+    if current is None:
+        result[ref] = entry
+        return
+    pins = current["pins"]
+    for num, name in (entry.get("pins") or {}).items():
+        if num in pins and pins[num] != name:
+            raise eprj.SourceError(
+                path, lineno,
+                "位号 %s 的引脚 %s 在同一页里名字冲突（%s vs %s）"
+                % (ref, num, pins[num], name))
+        pins[num] = name
+    attrs = current.setdefault("attrs", {})
+    attrs.update(entry.get("attrs") or {})
+
+
 def sheet_pins(path):
     """读一张原理图，返回 ``{位号: {"pins": {号: 名}, "attrs": {...}}}``。"""
     records = eprj.read_source(path)
@@ -113,7 +131,10 @@ def sheet_pins(path):
                 continue
             device = devices.get(_device_uuid(record) or "")
             pins = symbols.get(device["symbol"]) if device else None
-            result[ref] = {"pins": dict(pins or {}), "attrs": dict(own)}
+            _merge_component(
+                result, ref,
+                {"pins": dict(pins or {}), "attrs": dict(own)},
+                path, record.lineno)
     if seen and not result:
         raise eprj.SourceError(
             path, 0, "图页里有 %d 个元件，但一个位号都没解析出来" % seen)
@@ -131,9 +152,13 @@ def project_pins(project):
                 origin[ref] = "%s/%s" % (schematic, sheet)
                 continue
             old = merged[ref]["pins"]
-            new = entry["pins"]
-            if old and new and old != new:
-                raise eprj.SourceError(
-                    path, 0, "位号 %s 在多张原理图里引脚不一致（另见 %s）"
-                    % (ref, origin[ref]))
+            for num, name in (entry.get("pins") or {}).items():
+                if num in old and old[num] != name:
+                    raise eprj.SourceError(
+                        path, 0, "位号 %s 在多张原理图里引脚 %s 名字不一致"
+                        "（%s vs %s，另见 %s）"
+                        % (ref, num, old[num], name, origin[ref]))
+                old[num] = name
+            attrs = merged[ref].setdefault("attrs", {})
+            attrs.update(entry.get("attrs") or {})
     return merged

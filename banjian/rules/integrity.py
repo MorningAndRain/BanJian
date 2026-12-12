@@ -10,6 +10,7 @@
 """
 
 RULE_TITLES = {
+    "INT000": "契约没有可检查的约束",
     "INT001": "契约元件在板上不存在",
     "INT002": "契约引脚在板上不存在",
     "INT003": "契约网络在板上不存在",
@@ -24,6 +25,11 @@ def _finding(rule, message, subject=None):
 
 def check(contract, netlist):
     findings = []
+    geometry = contract.get("geometry") or {}
+    if not (contract.get("rails") or contract.get("interfaces")
+            or geometry.get("nets") or geometry.get("pairs")):
+        findings.append(_finding(
+            "INT000", "契约里没有任何可检查的约束（电源轨/接口/几何全空）"))
     pads = set((pad.ref, pad.num) for pad in netlist.pads if pad.ref)
     refs = set(pad.ref for pad in netlist.pads if pad.ref)
     nets = set(pad.net for pad in netlist.pads if pad.net)

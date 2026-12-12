@@ -24,11 +24,16 @@ def _flatten(value, prefix=""):
 def _looser(path, kind, old, new):
     parts = path.split(".")
     if kind == "removed":
+        if parts[0] == "ruleset":
+            return True
+        if parts[0] == "connectors" and len(parts) >= 2:
+            return True
         if parts[0] == "rails" and len(parts) >= 2:
             return True
         if parts[0] == "components" and len(parts) >= 2:
             return True
-        if parts[0] == "interfaces" and len(parts) >= 4 and parts[2] in ("members", "pullups"):
+        if parts[0] == "interfaces" and len(parts) >= 4 and parts[2] in (
+                "lines", "members", "pullups"):
             return True
         if parts[0] == "geometry" and len(parts) >= 3 and parts[1] in ("nets", "pairs"):
             return True
@@ -37,12 +42,44 @@ def _looser(path, kind, old, new):
         return False
     if kind != "changed":
         return False
-    if parts[0] == "components" and len(parts) >= 3 and "pins" in parts:
-        # 改掉期望的网或引脚名，等于让规则以后不再管这一脚
+    if parts[0] == "ruleset":
         return True
-    if parts[0] == "interfaces" and len(parts) >= 4 and parts[2] == "pullups":
-        # 上拉从「两根」减到「一根」也算丢约束
-        return isinstance(old, list) and isinstance(new, list) and set(new) < set(old)
+    if parts[0] == "connectors":
+        return True
+    if parts[0] == "rails":
+        # 地网改宽（false -> true）会让 PWR001/PWR003 放宽；电压/其它字段
+        # 改动也可能让 PWR002 失效，一律要求 review。
+        if len(parts) == 3 and parts[2] == "ground":
+            return old is False and new is True
+        return True
+    if parts[0] == "components":
+        # 改掉期望的网或引脚名，等于让规则以后不再管这一脚
+        if len(parts) >= 3 and "pins" in parts:
+            return True
+        # value 是 catalog 的查找键之一，改物料要求 review
+        if len(parts) == 3 and parts[2] == "value":
+            return True
+    if parts[0] == "interfaces":
+        if len(parts) >= 4 and parts[2] == "pullups":
+            # 上拉从「两根」减到「一根」也算丢约束
+            return isinstance(old, list) and isinstance(new, list) and set(new) < set(old)
+        # 接口线序、成员脚位、接口类型被重写，都是重基线
+        if len(parts) >= 4 and parts[2] in ("lines", "members"):
+            return True
+        if len(parts) == 3 and parts[2] == "type":
+            return True
+    if parts[0] == "geometry":
+        if len(parts) >= 3 and parts[1] == "nets":
+            if len(parts) == 4 and parts[3] == "width":
+                try:
+                    # 参考线宽被调低 = GEO001 下限被降低
+                    return float(new) < float(old)
+                except (TypeError, ValueError):
+                    return True
+            # 长度是 GEO002 的基线，任何变化都要求 review
+            return True
+        if len(parts) >= 3 and parts[1] == "pairs":
+            return True
     if len(parts) == 3 and parts[:2] == ["geometry", "tolerances"] and parts[2] in LOOSER_TOLERANCES:
         try:
             before, after = float(old), float(new)
