@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import time
+import traceback
 from collections import Counter
 
 from . import __version__, contract, diff, eprj, geometry, netlist, render, rules, sarif
@@ -13,13 +14,15 @@ from . import __version__, contract, diff, eprj, geometry, netlist, render, rule
 EXIT_OK = 0
 EXIT_PROBLEM = 1
 EXIT_USAGE = 2
+EXIT_INTERNAL = 3
 
 USAGE = """bj - 板鉴 · 参考板设计契约检查
 
   bj extract <工程目录> [-o 契约.json] [--catalog 器件.json]
                                     从参考板抽设计契约
   bj check   <工程目录> --contract 契约.json [--catalog 器件.json] [--json]
-                                     [--sarif 结果.sarif]   按契约检查改版板
+                                     [--only PWR,IF] [--sarif 结果.sarif]
+                                     按契约检查改版板
   bj diff    <旧契约.json> <新契约.json> [--json]
                                     比两份契约，约束被改松了才报错
   bj demo                            一条命令跑完三个案例
@@ -27,6 +30,8 @@ USAGE = """bj - 板鉴 · 参考板设计契约检查
   bj render  <参考板工程> [<改版板工程>] -o 图.svg [--contract 契约.json]
                                      [--verdict 文案]   出板级对照图
   bj doctor  <工程目录>              体检：文档、记录分布、悬空网络
+
+  退出码：0 通过 / 1 发现违规 / 2 用法或输入有错 / 3 板鉴内部错误（带完整栈）
 """
 
 CASES = (("case_a", "案例 A 电源域"), ("case_b", "案例 B 接口"), ("case_c", "案例 C 几何"))
@@ -142,6 +147,16 @@ def cmd_check(args):
         return EXIT_USAGE
     copper = geometry.read_copper(project.pcbs[0][1], project.root)
     findings = rules.run(data, boards[0], catalog, geometry=copper.stats())
+    if args.only:
+        prefixes = [item.strip().upper() for item in args.only.split(",") if item.strip()]
+        known = rules.known_prefixes()
+        unknown = [item for item in prefixes if item not in known]
+        if unknown:
+            sys.stderr.write("未知规则前缀：%s（可用：%s）\n"
+                             % (", ".join(unknown), ", ".join(known)))
+            return EXIT_USAGE
+        findings = [item for item in findings
+                    if rules.rule_prefix(item["rule"]) in prefixes]
     if args.sarif:
         try:
             sarif.write(findings, args.sarif, __version__, _sarif_base(project.root))
@@ -314,6 +329,7 @@ def build_parser():
     p_check.add_argument("--catalog")
     p_check.add_argument("--json", action="store_true")
     p_check.add_argument("--sarif")
+    p_check.add_argument("--only", help="只报这些规则前缀，逗号分隔，如 PWR,IF")
     p_check.set_defaults(func=cmd_check)
 
     p_diff = sub.add_parser("diff", help="比两份契约，看约束有没有被改松")
@@ -345,7 +361,20 @@ def build_parser():
     return parser
 
 
+def _configure_streams():
+    """输出被重定向到管道/文件时统一 UTF-8，避免 Windows 本地代码页写坏中文。"""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None or stream.isatty():
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (ValueError, OSError):
+            pass
+
+
 def main(argv=None):
+    _configure_streams()
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv:
         sys.stdout.write(USAGE)
@@ -354,4 +383,15 @@ def main(argv=None):
     if not getattr(args, "func", None):
         sys.stdout.write(USAGE)
         return EXIT_USAGE
-    return args.func(args)
+    try:
+        return args.func(args)
+    except eprj.SourceError as exc:
+        sys.stderr.write("%s\n" % exc)
+        return EXIT_USAGE
+    except OSError as exc:
+        sys.stderr.write("读写失败：%s\n" % exc)
+        return EXIT_USAGE
+    except Exception:
+        traceback.print_exc()
+        sys.stderr.write("---- 板鉴内部错误：这是工具的 bug，请把上面完整栈附到 issue 里\n")
+        return EXIT_INTERNAL

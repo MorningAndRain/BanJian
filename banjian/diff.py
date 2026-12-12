@@ -26,6 +26,8 @@ def _looser(path, kind, old, new):
     if kind == "removed":
         if parts[0] == "rails" and len(parts) >= 2:
             return True
+        if parts[0] == "components" and len(parts) >= 2:
+            return True
         if parts[0] == "interfaces" and len(parts) >= 4 and parts[2] in ("members", "pullups"):
             return True
         if parts[0] == "geometry" and len(parts) >= 3 and parts[1] in ("nets", "pairs"):
@@ -35,6 +37,9 @@ def _looser(path, kind, old, new):
         return False
     if kind != "changed":
         return False
+    if parts[0] == "components" and len(parts) >= 3 and "pins" in parts:
+        # 改掉期望的网或引脚名，等于让规则以后不再管这一脚
+        return True
     if parts[0] == "interfaces" and len(parts) >= 4 and parts[2] == "pullups":
         # 上拉从「两根」减到「一根」也算丢约束
         return isinstance(old, list) and isinstance(new, list) and set(new) < set(old)
@@ -76,6 +81,22 @@ def _collapse_rails(changes, rails_after):
     return sorted(kept, key=lambda item: item["path"])
 
 
+def _collapse_components(changes, components_after):
+    """整个元件没了：别逐引脚报，合成一条。"""
+    kept, gone = [], set()
+    for item in changes:
+        parts = item["path"].split(".")
+        if (item["kind"] == "removed" and parts[0] == "components" and len(parts) >= 2
+                and parts[1] not in components_after):
+            gone.add(parts[1])
+            continue
+        kept.append(item)
+    for ref in sorted(gone):
+        kept.append({"path": "components." + ref, "kind": "removed", "old": None,
+                     "new": None, "looser": True, "whole": True})
+    return kept
+
+
 def compare(old, new):
     """返回差异列表，每条带 path / kind / old / new / looser，按路径排序。"""
     before = dict(_flatten(old))
@@ -92,14 +113,16 @@ def compare(old, new):
             changes.append({"path": path, "kind": "changed", "old": before[path],
                             "new": after[path],
                             "looser": _looser(path, "changed", before[path], after[path])})
-    return _collapse_rails(changes, new.get("rails") or {})
+    collapsed = _collapse_rails(changes, new.get("rails") or {})
+    return _collapse_components(collapsed, new.get("components") or {})
 
 
 def describe(change):
     """一行中文说明，给终端看。"""
     if change["kind"] == "removed":
         if change.get("whole"):
-            return "删除  %s（整条电源轨）" % change["path"]
+            kind = "整个元件" if change["path"].startswith("components.") else "整条电源轨"
+            return "删除  %s（%s）" % (change["path"], kind)
         return "删除  %s = %s" % (change["path"], _show(change["old"]))
     if change["kind"] == "added":
         return "新增  %s = %s" % (change["path"], _show(change["new"]))

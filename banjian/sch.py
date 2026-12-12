@@ -21,7 +21,7 @@ def _device_table(documents):
     for document in documents:
         if document.doc_type != "DEVICE":
             continue
-        for record in document.records:
+        for record in eprj.live_records(document.records):
             if record.type != "META" or not record.body:
                 continue
             attrs = record.body.get("attributes") or {}
@@ -43,7 +43,7 @@ def _symbol_table(documents):
         if document.doc_type != "SYMBOL":
             continue
         names, numbers = {}, {}
-        for record in document.records:
+        for record in eprj.live_records(document.records):
             if record.type != "ATTR" or not record.body:
                 continue
             key = record.body.get("key")
@@ -99,12 +99,14 @@ def sheet_pins(path):
         raise eprj.SourceError(path, 0, "找不到 docType=SCH_PAGE 的文档")
 
     result = {}
+    seen = 0
     for page in pages:
         live = eprj.live_records(page.records)
         attrs_by_parent = _component_attrs(live)
         for record in live:
             if record.type != "COMPONENT" or not record.body:
                 continue
+            seen += 1
             own = attrs_by_parent.get(record.id) or {}
             ref = own.get("Designator") or ""
             if not ref:
@@ -112,4 +114,26 @@ def sheet_pins(path):
             device = devices.get(_device_uuid(record) or "")
             pins = symbols.get(device["symbol"]) if device else None
             result[ref] = {"pins": dict(pins or {}), "attrs": dict(own)}
+    if seen and not result:
+        raise eprj.SourceError(
+            path, 0, "图页里有 %d 个元件，但一个位号都没解析出来" % seen)
     return result
+
+
+def project_pins(project):
+    """整个工程所有原理图的位号表，按页序合并。"""
+    merged = {}
+    origin = {}
+    for schematic, sheet, path in project.sheets:
+        for ref, entry in sheet_pins(path).items():
+            if ref not in merged:
+                merged[ref] = entry
+                origin[ref] = "%s/%s" % (schematic, sheet)
+                continue
+            old = merged[ref]["pins"]
+            new = entry["pins"]
+            if old and new and old != new:
+                raise eprj.SourceError(
+                    path, 0, "位号 %s 在多张原理图里引脚不一致（另见 %s）"
+                    % (ref, origin[ref]))
+    return merged

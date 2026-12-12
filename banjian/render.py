@@ -9,7 +9,7 @@ import math
 import os
 from xml.sax.saxutils import escape
 
-from . import eprj, geometry, netlist
+from . import eprj, geometry, netlist, output
 
 # 网络配色：先按固定顺序分配，保证同一网络每次出图颜色一致
 PALETTE = ("#2f6feb", "#0ca678", "#7048e8", "#f08c00", "#0b7285",
@@ -23,6 +23,7 @@ FRAME = "#c9cfd6"
 FONT = "'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',sans-serif"
 
 PANEL_W = 1560
+MAX_PANEL_H = 2200
 MARGIN = 24
 BANNER_H = 54
 TITLE_H = 26
@@ -37,6 +38,16 @@ def _meta(doc):
     return {}
 
 
+def _finite(*values):
+    """NaN / inf / None 都不进 SVG —— 浏览器遇到这些坐标会拒画整张图。"""
+    for value in values:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return False
+        if not math.isfinite(value):
+            return False
+    return True
+
+
 def _outline(records):
     """板框：``polyType = BOARD_OUTLINE`` 的 POLY，取它的包围盒。"""
     for record in eprj.live_records(records):
@@ -45,9 +56,9 @@ def _outline(records):
         body = record.body or {}
         if body.get("polyType") != "BOARD_OUTLINE":
             continue
-        numbers = [value for value in body.get("path") or [] if isinstance(value, (int, float))]
+        numbers = [value for value in body.get("path") or [] if _finite(value)]
         xs, ys = numbers[0::2], numbers[1::2]
-        if xs and ys:
+        if xs and ys and max(xs) > min(xs) and max(ys) > min(ys):
             return min(xs), min(ys), max(xs), max(ys)
     return None
 
@@ -120,20 +131,26 @@ def load_panel(path, root, title):
         ox, oy = body.get("x") or 0, body.get("y") or 0
         comps.append({"ref": ref, "x": ox, "y": oy})
         for num, cx, cy, width, height in footprint:
+            if not _finite(cx, cy, width, height):
+                continue
             dx, dy = _rotate(cx, cy, angle)
+            if not _finite(ox + dx, oy + dy):
+                continue
             pads.append({"ref": ref, "num": num, "x": ox + dx, "y": oy + dy,
                          "w": width, "h": height, "net": nets.get((ref, num)) or ""})
 
     copper = geometry.read_copper(path, root)
     tracks = [{"net": s.net, "x1": s.x1, "y1": s.y1, "x2": s.x2, "y2": s.y2,
-               "width": s.width or 0} for s in copper.segments]
-    vias = [{"net": v.net, "x": v.x, "y": v.y, "d": v.diameter or 0} for v in copper.vias]
+               "width": s.width or 0} for s in copper.segments
+              if _finite(s.x1, s.y1, s.x2, s.y2)]
+    vias = [{"net": v.net, "x": v.x, "y": v.y, "d": v.diameter or 0} for v in copper.vias
+            if _finite(v.x, v.y)]
 
     box = _outline(records)
     if not box:
         xs = [p["x"] for p in pads] + [t["x1"] for t in tracks] + [t["x2"] for t in tracks]
         ys = [p["y"] for p in pads] + [t["y1"] for t in tracks] + [t["y2"] for t in tracks]
-        box = (min(xs), min(ys), max(xs), max(ys))
+        box = (min(xs), min(ys), max(xs), max(ys)) if xs and ys else (0, 0, 1, 1)
     x0, y0, x1, y1 = box
     return {"title": title, "x0": x0, "y0": y0, "width": x1 - x0, "height": y1 - y0,
             "pads": pads, "tracks": tracks, "vias": vias, "comps": comps}
@@ -152,10 +169,22 @@ def _caption(finding):
     return finding["message"]
 
 
+def _scale_for(panels):
+    """等比缩放到版面宽度；细长板再按高度封顶，避免出一张几万像素高的图。"""
+    width = max(panel["width"] for panel in panels)
+    height = max(panel["height"] for panel in panels)
+    if width <= 0:
+        return 1.0
+    scale = PANEL_W / width
+    if height > 0:
+        scale = min(scale, MAX_PANEL_H / height)
+    return scale
+
+
 def write_svg(panels, results, out, verdict=None):
     """panels / results 一一对应；results 是该板的板鉴结论（参考板通常为空）。"""
     colors = _colors(panels)
-    scale = PANEL_W / max(panel["width"] for panel in panels)
+    scale = _scale_for(panels)
     heights = [panel["height"] * scale for panel in panels]
     captions = [(index, item) for index, found in enumerate(results) for item in found]
     width = PANEL_W + MARGIN * 2
@@ -197,14 +226,20 @@ def write_svg(panels, results, out, verdict=None):
             return fy + (panel["height"] - (y - panel["y0"])) * scale
 
         for track in panel["tracks"]:
+            if not _finite(track["x1"], track["y1"], track["x2"], track["y2"]):
+                continue
             parts.append('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="%s" '
                          'stroke-width="%.1f" stroke-linecap="round"/>'
                          % (px(track["x1"]), py(track["y1"]), px(track["x2"]), py(track["y2"]),
                             colors.get(track["net"], INK), max(track["width"] * scale, 1.2)))
         for via in panel["vias"]:
+            if not _finite(via["x"], via["y"], via["d"]):
+                continue
             parts.append('<circle cx="%.1f" cy="%.1f" r="%.1f" fill="#5c636b"/>'
                          % (px(via["x"]), py(via["y"]), max(via["d"] * scale / 2.0, 1.0)))
         for pad in panel["pads"]:
+            if not _finite(pad["x"], pad["y"], pad["w"], pad["h"]):
+                continue
             fill = colors.get(pad["net"], "#b6bec7") if pad["net"] else "#b6bec7"
             parts.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="1.5" '
                          'fill="%s" fill-opacity="0.92"/>'
@@ -219,6 +254,8 @@ def write_svg(panels, results, out, verdict=None):
         # 违规网络：红色加粗重画一遍
         for track in panel["tracks"]:
             if track["net"] not in flagged:
+                continue
+            if not _finite(track["x1"], track["y1"], track["x2"], track["y2"]):
                 continue
             parts.append('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="%s" '
                          'stroke-width="%.1f" stroke-linecap="round" stroke-opacity="0.95"/>'
@@ -256,6 +293,5 @@ def write_svg(panels, results, out, verdict=None):
     parts.append("</svg>")
 
     target = os.path.abspath(out)
-    with open(target, "w", encoding="utf-8") as handle:
-        handle.write("\n".join(parts) + "\n")
+    output.write_text(target, "\n".join(parts) + "\n")
     return target

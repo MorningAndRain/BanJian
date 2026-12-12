@@ -3,8 +3,9 @@
 
 import importlib
 import inspect
+import re
 
-MODULES = ("power", "interface", "geometry")
+MODULES = ("integrity", "power", "interface", "geometry")
 
 
 def load_all():
@@ -12,6 +13,20 @@ def load_all():
     for name in MODULES:
         rules.append(importlib.import_module("%s.%s" % (__name__, name)))
     return rules
+
+
+def rule_prefix(code):
+    """PWR001 -> PWR，IF001 -> IF。"""
+    matched = re.match(r"[A-Za-z]+", code or "")
+    return matched.group(0) if matched else (code or "")[:3]
+
+
+def known_prefixes():
+    """所有规则号的字母前缀，例如 PWR / IF / GEO / INT。"""
+    codes = set()
+    for module in load_all():
+        codes.update(getattr(module, "RULE_TITLES", {}))
+    return sorted({rule_prefix(code) for code in codes})
 
 
 def run(contract, netlist, catalog=None, only=None, geometry=None):

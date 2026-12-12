@@ -1,24 +1,40 @@
 # -*- coding: utf-8 -*-
 """把检查结果写成 SARIF 2.1.0 —— GitHub 代码扫描认识这个格式。"""
 
+import hashlib
 import importlib
 import json
-from urllib.parse import quote
+import re
 
+from . import output
 from . import rules as rules_package
 
 SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 VERSION = "2.1.0"
 REPO = "https://github.com/MorningAndRain/BanJian"
-DOCS = {"PWR": "案例A-电源域.md", "IF": "案例B-接口.md", "GEO": "案例C-几何.md"}
+DOCS = {"PWR": "案例A-电源域.md", "IF": "案例B-接口.md",
+        "GEO": "案例C-几何.md", "INT": "项目说明.md"}
 LEVELS = ("none", "note", "warning", "error")
+MAX_TEXT = 400
+
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_MD_LINK = re.compile(r"\[([^\]]*)\]\(([^)]*)\)")
+
+
+def _text(value):
+    """GitHub 把 message 当 Markdown 渲染：去掉控制字符、压平换行、掐掉超长尾巴。"""
+    text = _CONTROL.sub("", "%s" % value).replace("\r", " ").replace("\n", " ")
+    text = _MD_LINK.sub(r"\\[\1\\](\2)", text)
+    if len(text) > MAX_TEXT:
+        text = text[:MAX_TEXT - 1] + "…"
+    return text
 
 
 def _help_uri(rule_id):
-    doc = DOCS.get(rule_id[:3])
+    doc = DOCS.get(rules_package.rule_prefix(rule_id))
     if not doc:
         return REPO
-    return "%s/blob/main/%s" % (REPO, quote(doc))
+    return "%s/blob/main/%s" % (REPO, doc.replace(" ", "%20"))
 
 
 def rule_metadata():
@@ -35,23 +51,39 @@ def rule_metadata():
     return metadata
 
 
+def _fingerprint(item, uri):
+    """行号会漂，指纹不能漂：用「规则 + 文件 + 文案」定身份。"""
+    raw = "%s|%s|%s" % (item["rule"], uri, item.get("message") or "")
+    return {"primaryLocationLineHash": hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]}
+
+
+def _line(item):
+    try:
+        number = int(item.get("line") or 1)
+    except (TypeError, ValueError):
+        number = 1
+    return max(1, number)
+
+
 def _result(item, index, base):
     result = {
         "ruleId": item["rule"],
         "level": item.get("severity") if item.get("severity") in LEVELS else "warning",
-        "message": {"text": item["message"]},
+        "message": {"text": _text(item["message"])},
     }
     if item["rule"] in index:
         result["ruleIndex"] = index[item["rule"]]
     if item.get("file"):
+        uri = base + item["file"].replace("\\", "/")
         result["locations"] = [{
             "physicalLocation": {
-                "artifactLocation": {"uri": base + item["file"].replace("\\", "/"),
-                                     "uriBaseId": "SRCROOT"},
-                "region": {"startLine": item.get("line") or 1},
+                "artifactLocation": {"uri": uri.replace(" ", "%20"), "uriBaseId": "SRCROOT"},
+                "region": {"startLine": _line(item)},
             }
         }]
-    extra = {key: item[key] for key in ("title", "subject", "expected", "actual", "nets")
+        result["partialFingerprints"] = _fingerprint(item, uri)
+    extra = {key: _text(item[key]) if isinstance(item[key], str) else item[key]
+             for key in ("title", "subject", "expected", "actual", "nets")
              if item.get(key) not in (None, "", [])}
     if extra:
         result["properties"] = extra
@@ -78,7 +110,5 @@ def build(findings, version, base=""):
 
 
 def write(findings, path, version, base=""):
-    with open(path, "w", encoding="utf-8", newline="\n") as handle:
-        json.dump(build(findings, version, base), handle, ensure_ascii=False, indent=2)
-        handle.write("\n")
+    return output.dump_json(build(findings, version, base), path)
     return path

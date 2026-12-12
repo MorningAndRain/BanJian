@@ -15,7 +15,7 @@ function walk(dir, out) {
   for (const name of fs.readdirSync(dir).sort()) {
     const full = path.join(dir, name);
     if (fs.statSync(full).isDirectory()) walk(full, out);
-    else if (name.endsWith('.epcb2') || name.endsWith('.esch2')) out.push(full);
+    else if (/\.(epcb2|esch2|ecfg|evar)$/.test(name)) out.push(full);
   }
   return out;
 }
@@ -48,6 +48,8 @@ for (const root of process.argv.slice(3)) {
       live: [...winners.values()].filter((w) => !w.deleted).length,
       perType,
       livePerType,
+      // 逐条序列：对拍时比这一项，才算"看到的是同一个文件"
+      sequence: records.map((r) => [r.type, r.id, r.body && Object.keys(r.body).length ? r.body : {}]),
     };
   }
 }

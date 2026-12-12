@@ -6,6 +6,7 @@ import re
 
 from . import geometry as geometry_mod
 from . import netlist as netlist_mod
+from . import output
 from . import sch
 
 VERSION = 3
@@ -14,9 +15,15 @@ VERSION = 3
 GEOMETRY_TOLERANCES = {"width_ratio": 0.9, "skew": 50.0}
 
 # 引脚名里算「电源脚」的那些：决定哪些网络是电源轨
-POWER_PINS = re.compile(r"^(V?DD|V?CC|VIN|VOUT|VBAT|VBUS|V\d+V\d*|VDDA|AVDD|DVDD|VEE|VSS)$")
+POWER_PINS = re.compile(
+    r"^(?:\+?\d+V\d*|V?DD[A-Z0-9_]*|V?CC[A-Z0-9_]*|VIN[A-Z0-9_]*|VOUT[A-Z0-9_]*"
+    r"|VBAT[A-Z0-9_]*|VBUS[A-Z0-9_]*|VDDA|AVDD|DVDD|VEE[A-Z0-9_]*|VSS[A-Z0-9_]*)$")
+# 引脚名里算「地脚」的那些：要求接在地轨上
+GROUND_PINS = re.compile(r"^(?:GND|AGND|DGND|VSS|VSSA|GNDA|0V)$")
 # 引脚名里算「使能/复位脚」的那些：要求连接不漂移
-ENABLE_PINS = re.compile(r"^(EN|ENABLE|RST|RESET|NRST|STBY|SHDN|PWR_EN|PDWN)$")
+ENABLE_PINS = re.compile(
+    r"^(?:[nN]?RST[A-Z0-9_]*|[nN]?RESET[A-Z0-9_]*|EN(?:_[A-Z0-9]+|[0-9]+)?"
+    r"|ENABLE|STBY|SHDN|PWR_EN|PDWN|PDN)$")
 
 # 总线：网名后缀 → 角色；一条总线至少凑齐两个角色才算接口
 BUS_ROLES = (
@@ -27,6 +34,8 @@ BUS_ROLES = (
 _LINE = re.compile(r"^(?P<bus>[A-Za-z][A-Za-z0-9]*)_(?P<role>SCL|SDA|SCK|MISO|MOSI|CS|TX|RX)$")
 
 _RAIL_VOLTAGE = re.compile(r"^(\d+)V(\d*)$")
+# 地网：GND / AGND / DGND / GNDA / VSS / VSSA / 0V
+_GROUND_NET = re.compile(r"^(?:[AD]?GND|VSS[A-Z]*|0V)$", re.IGNORECASE)
 
 # 差分对：``USB_DP`` / ``USB_DN``，也认 ``TX_P`` / ``TX_N``
 _PAIR = re.compile(r"^(?P<base>[A-Za-z][A-Za-z0-9]*?)_(?P<role>DP|DN|[PN])$")
@@ -144,7 +153,11 @@ def extract(project, catalog=None, pcb_index=0):
     copper = geometry_mod.read_copper(project.pcbs[pcb_index][1], project.root)
     pin_names = {}
     if project.sheets:
-        pin_names = sch.sheet_pins(project.sheets[0][2])
+        pin_names = sch.project_pins(project)
+        if not pin_names:
+            raise ContractError(
+                "%d 张原理图里没解析出任何位号，先确认 sch/ 目录结构对不对"
+                % len(project.sheets))
 
     catalog = catalog or {}
     rails = {}
@@ -159,9 +172,7 @@ def extract(project, catalog=None, pcb_index=0):
         entry["pins"][pad.num] = {"net": pad.net, "name": name}
         if not entry["value"]:
             entry["value"] = _value_of(label.get("attrs") or {})
-        if POWER_PINS.match(name or ""):
-            rails.setdefault(pad.net, {})
-        if name == "GND":
+        if POWER_PINS.match(name or "") or GROUND_PINS.match(name or ""):
             rails.setdefault(pad.net, {})
 
     known = catalog.get("rails") or {}
@@ -169,8 +180,7 @@ def extract(project, catalog=None, pcb_index=0):
         voltage = known.get(net)
         if voltage is None:
             voltage = guess_voltage(net)
-        rails[net] = {"voltage": voltage,
-                      "ground": net in ("GND", "AGND", "DGND", "VSS") or net.lower() == "gnd"}
+        rails[net] = {"voltage": voltage, "ground": bool(_GROUND_NET.match(net or ""))}
 
     return {
         "version": VERSION,
@@ -182,18 +192,42 @@ def extract(project, catalog=None, pcb_index=0):
     }
 
 
+def _validate(data):
+    """契约内部自洽：差分对和接口成员都得指着真实存在的条目。"""
+    geometry = data["geometry"]
+    nets = geometry.get("nets") or {}
+    for base in sorted(geometry.get("pairs") or {}):
+        for role, net in sorted(geometry["pairs"][base].items()):
+            if net not in nets:
+                raise ContractError(
+                    "差分对 %s 的 %s 端 %s 不在 geometry.nets 里" % (base, role, net))
+    components = data["components"]
+    for bus in sorted(data.get("interfaces") or {}):
+        members = (data["interfaces"][bus] or {}).get("members") or {}
+        for ref in sorted(members):
+            if ref not in components:
+                raise ContractError("接口 %s 的成员 %s 不在 components 里" % (bus, ref))
+            for num in sorted(members[ref]):
+                if num not in (components[ref].get("pins") or {}):
+                    raise ContractError(
+                        "接口 %s 的成员 %s.%s 不在 components 里" % (bus, ref, num))
+
+
 def load(path):
     with open(path, "r", encoding="utf-8-sig") as handle:
         data = json.load(handle)
+    if not isinstance(data, dict):
+        raise ContractError("契约顶层不是对象：%s" % type(data).__name__)
     if data.get("version") != VERSION:
         raise ContractError("契约版本不支持：%r（本工具只认 %d）" % (data.get("version"), VERSION))
-    if not isinstance(data.get("components"), dict) or not isinstance(data.get("rails"), dict):
-        raise ContractError("契约缺少 components / rails 段")
-    if not isinstance(data.get("geometry"), dict):
-        raise ContractError("契约缺少 geometry 段")
+    for key in ("rails", "components", "interfaces", "geometry"):
+        if not isinstance(data.get(key), dict):
+            raise ContractError("契约缺少 %s 段（或不是对象）" % key)
+    if not data["components"]:
+        raise ContractError("契约的 components 是空的")
+    _validate(data)
     return data
 
 
 def dump(contract, path):
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(contract, handle, ensure_ascii=False, indent=2, sort_keys=False)
+    return output.dump_json(contract, path)

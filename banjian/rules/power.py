@@ -7,7 +7,7 @@
 - PWR004 使能脚连接漂移：EN/RST 这类脚不再是契约里的那个网络。
 """
 
-from ..contract import ENABLE_PINS, POWER_PINS
+from ..contract import ENABLE_PINS, GROUND_PINS, POWER_PINS
 
 RULE_TITLES = {
     "PWR001": "电源脚挂错轨",
@@ -71,7 +71,13 @@ def check(contract, netlist, catalog=None):
             pad = pads.get((ref, num))
             if pad is None:
                 continue
-            if POWER_PINS.match(name) and expected_net in rails:
+            if GROUND_PINS.match(name):
+                if pad.net not in ground:
+                    findings.append(_finding(
+                        "PWR001",
+                        "%s.%s（%s）应接地，实际接 %s" % (ref, num, name, pad.net or "（悬空）"),
+                        pad, ref, num, "地", pad.net))
+            elif POWER_PINS.match(name) and expected_net in rails:
                 if pad.net != expected_net:
                     findings.append(_finding(
                         "PWR001",
@@ -104,7 +110,8 @@ def check(contract, netlist, catalog=None):
     for name in sorted(rails):
         if name in ground:
             continue
-        fed = any((contract["components"].get(pad.ref, {}).get("pins", {}).get(pad.num, {}).get("name") in ("VOUT", "VIN", "VDD", "VCC"))
+        fed = any(POWER_PINS.match((contract["components"].get(pad.ref, {}).get("pins", {})
+                                    .get(pad.num, {}).get("name") or ""))
                   for pad in netlist.nodes.get(name, []))
         if not fed:
             continue

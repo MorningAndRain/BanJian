@@ -37,8 +37,12 @@ jobs:
 ```
 
 `MorningAndRain/BanJian@main` 是仓库根的 composite action，它只是把
-`python bj.py check <project> --contract <contract> --sarif <sarif>` 包了一层，
-额外参数用 `args:` 传（例如 `args: --only power`）。
+`python3 bj.py check <project> --contract <contract> --sarif <sarif>` 包了一层，
+额外参数用 `args:` 传（例如 `args: --only PWR,IF`）；`--only` 写规则号前缀，
+可用值为 `PWR`、`IF`、`GEO`、`INT`，写错了会直接以退出码 `2` 失败，不会静默不报。
+
+**锁版本**：本仓库自己的 `ci.yml` 把外部 action 按提交号固定，注释里记着对应的
+版本号；你接自己的流水线时同理，`@v4` 这种浮标签哪天被上游改动，构建就跟着变。
 
 **一次上传只能一个 category**：CodeQL Action 不接受「同一个 category 里出现多个 run」，
 所以多个板子/多个案例要分成多次 `upload-sarif`，各自给 `category`：

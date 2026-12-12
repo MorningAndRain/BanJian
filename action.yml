@@ -22,7 +22,11 @@ inputs:
     required: false
     default: bj.sarif
   args:
-    description: 额外参数，例如 --only power
+    description: 额外参数，例如 --only PWR
+    required: false
+    default: ""
+  python:
+    description: Python 解释器命令，默认自动探测 python3 / python
     required: false
     default: ""
 
@@ -37,10 +41,19 @@ runs:
         BJ_CATALOG: ${{ inputs.catalog }}
         BJ_SARIF: ${{ inputs.sarif }}
         BJ_ARGS: ${{ inputs.args }}
+        BJ_PYTHON: ${{ inputs.python }}
       run: |
         extra=()
         if [ -n "$BJ_CATALOG" ]; then extra+=(--catalog "$BJ_CATALOG"); fi
         # shellcheck disable=SC2206
         if [ -n "$BJ_ARGS" ]; then extra+=($BJ_ARGS); fi
-        python "$GITHUB_ACTION_PATH/bj.py" check "$BJ_PROJECT" \
+        py="$BJ_PYTHON"
+        if [ -z "$py" ]; then
+          if command -v python3 >/dev/null 2>&1; then py=python3; else py=python; fi
+        fi
+        if ! command -v "$py" >/dev/null 2>&1; then
+          echo "::error::没找到 Python，请先 actions/setup-python 或指定 python 输入"
+          exit 2
+        fi
+        "$py" "$GITHUB_ACTION_PATH/bj.py" check "$BJ_PROJECT" \
           --contract "$BJ_CONTRACT" "${extra[@]}" --sarif "$BJ_SARIF"

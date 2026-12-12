@@ -108,21 +108,33 @@ def pcb_netlist(path, pcb_name=None, root=None):
     display = os.path.relpath(path, root) if root else os.path.basename(path)
 
     pads = []
+    nameless = []
     for record in live:
         if record.type != "PAD_NET" or not record.body:
             continue
         parsed = keyed_id(record.id)
         if not parsed or parsed[0] != "PAD_NET" or len(parsed) < 3:
-            continue
+            raise eprj.SourceError(
+                path, record.lineno,
+                'PAD_NET 的 id 不是 ["PAD_NET", 元件id, 焊盘号, ...]：%r' % (record.id,))
         component = parsed[1]
+        ref = refs.get(component)
+        if not ref:
+            nameless.append(component)
         pads.append(Pad(
-            ref=refs.get(component) or component,
+            ref=ref or "",
             num=str(parsed[2]),
             net=record.body.get("padNet") or "",
             component=component,
             file=display,
             lineno=record.lineno,
         ))
+
+    if nameless:
+        raise eprj.SourceError(
+            path, 0,
+            "%d 个焊盘所属元件没有 Designator 属性（如 %s），位号对不上就无法检查"
+            % (len(nameless), "、".join(sorted(set(nameless))[:3])))
 
     nodes = OrderedDict()
     for pad in pads:
