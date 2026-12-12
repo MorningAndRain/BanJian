@@ -45,7 +45,7 @@
 ```bash
 git clone https://github.com/MorningAndRain/BanJian.git
 cd BanJian
-python bj.py --version        # bj 0.8.1
+python bj.py --version        # bj 0.8.2
 ```
 
 没有 `pip install` 这一步，也没有虚拟环境要求。Windows、macOS、Linux 上一视同仁（CI 覆盖 Python 3.8/3.12 的 Linux 矩阵，以及 Windows/macOS 的 3.12）。
@@ -171,7 +171,7 @@ python -m unittest discover -s tests                 # 166 个用例
 ## 接进 GitHub Actions
 
 ```yaml
-- uses: MorningAndRain/BanJian@main   # 建议发布后锁到 tag 或 commit SHA
+- uses: MorningAndRain/BanJian@v0.8.2   # 也可锁到 commit SHA
   with:
     project: tests/fixtures/case_a/revb
     contract: tests/fixtures/case_a/contract.json

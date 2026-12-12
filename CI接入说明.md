@@ -23,7 +23,7 @@ jobs:
         with:
           python-version: "3.11"
 
-      - uses: MorningAndRain/BanJian@main
+      - uses: MorningAndRain/BanJian@v0.8.2
         with:
           project: hardware/board-v2          # 要检查的工程目录
           contract: hardware/contract.json    # 参考板抽出来的契约
@@ -36,7 +36,7 @@ jobs:
           sarif_file: bj.sarif
 ```
 
-`MorningAndRain/BanJian@main` 是仓库根的 composite action，它只是把
+`MorningAndRain/BanJian@v0.8.2` 是仓库根的 composite action，它只是把
 `python3 bj.py check <project> --contract <contract> --sarif <sarif>` 包了一层，
 额外参数用 `args:` 传（例如 `args: --only PWR,IF`）；`--only` 写规则号前缀，
 可用值为 `PWR`、`IF`、`GEO`、`INT`、`BOM`、`CONN`，写错了会直接以退出码 `2` 失败，不会静默不报。
@@ -60,7 +60,7 @@ jobs:
 加 `continue-on-error: true`：
 
 ```yaml
-      - uses: MorningAndRain/BanJian@main
+      - uses: MorningAndRain/BanJian@v0.8.2
         continue-on-error: true
         with:
           project: hardware/board-v2

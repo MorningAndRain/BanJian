@@ -234,7 +234,7 @@
       "sha256": "55b0cd047d7fafe0b078c14a76c58f349852e7f64b60858f1a9a70514d96ba17"
     }
   ],
-  "tool_version": "0.8.1",
+  "tool_version": "0.8.2",
   "units": "mil",
   "version": 3
 }
